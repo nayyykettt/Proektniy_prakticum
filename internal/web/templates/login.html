@@ -1,11 +1,14 @@
 {{define "pageHead"}}
 <script src="{{asset "auth-switch.js"}}" defer></script>
+<script src="{{asset "auth-video.js"}}" defer></script>
 {{end}}
 {{define "content"}}
 {{$register := eq .Mode "register"}}
 <div class="auth">
   <div class="auth-art" aria-hidden="true">
-    <img src="{{asset "auth-render.png"}}" alt="">
+    <img src="{{asset "auth-wave-poster.jpg"}}" alt="" loading="lazy">
+    <video autoplay muted loop playsinline hidden data-src="{{asset "TeamPulse-T1-wave.mp4"}}"
+      poster="{{asset "auth-wave-poster.jpg"}}"></video>
   </div>
 
   <section class="auth-main">
