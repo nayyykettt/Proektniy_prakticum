@@ -47,6 +47,7 @@ type Project struct {
 	SyncError         string     `json:"sync_error,omitempty"`
 	LastSyncAt        *time.Time `json:"last_sync_at,omitempty"`
 	CreatedAt         time.Time  `json:"created_at"`
+	ScoringPolicy     string     `json:"-"` // JSON политики проекта, пустая строка — общая политика
 }
 
 // User — учётная запись. Пользователь видит и изменяет только свои проекты.

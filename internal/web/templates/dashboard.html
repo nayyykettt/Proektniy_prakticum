@@ -54,6 +54,22 @@
 {{end}}
 
 <section class="kpis" aria-label="Ключевые метрики">
+  {{if not .AuthorView}}
+  <article class="kpi kpi-quality" aria-labelledby="quality-title">
+    <h2 class="kpi-title" id="quality-title">Качество разработки</h2>
+    {{with .Quality}}
+    <div class="kpi-value"><span class="num-xl">{{.Points}}</span><span class="kpi-unit">из 100</span></div>
+    <details class="kpi-quality-details">
+      <summary>Из чего складывается</summary>
+      <dl>{{range .Factors}}<div><dt>{{.Title}}</dt><dd>{{.Weight}}%</dd></div>{{end}}</dl>
+      <p>Это базовые веса. Если данных по метрике нет, её вес распределяется между остальными пропорционально.</p>
+    </details>
+    {{else}}
+    <div class="kpi-value"><span class="num-xl">—</span></div>
+    <p class="kpi-delta">Нет данных за период</p>
+    {{end}}
+  </article>
+  {{end}}
   {{range .KPIs}}
   <div class="kpi" title="{{.Description}}">
     <div class="kpi-title">{{.Title}}</div>
@@ -148,7 +164,7 @@
     <h2 class="display-s">Вклад разработчиков</h2>
     <span class="note">Нажмите на имя, чтобы открыть страницу «Мой вклад»</span>
   </div>
-  {{$maxPts := 1}}{{with $d.Contribution.Scores}}{{$maxPts = (index . 0).Points}}{{end}}
+  {{$maxPts := 1}}{{with $d.Contribution.Scores}}{{if gt (index . 0).Points 0}}{{$maxPts = (index . 0).Points}}{{end}}{{end}}
   <div class="table-wrap">
   <table class="t">
     <thead><tr><th>Разработчик</th><th class="n">Баллы</th><th class="n">Коммиты</th><th class="n">Акт. дни</th><th class="n">Медиана коммита</th>
@@ -156,7 +172,7 @@
     <tbody>
     {{range $d.Snapshot.Authors}}{{$pts := index $.Points .AuthorID}}
     <tr><td><a href="/projects/{{$p.ID}}/authors/{{.AuthorID}}?from={{$.Filter.From}}&to={{$.Filter.To}}">{{.Name}}</a></td>
-      <td class="n"><span class="pts"><progress class="bar bar-mini bar-accent" value="{{$pts}}" max="{{$maxPts}}"></progress><b class="mono">{{$pts}}</b></span></td>
+      <td class="n"><span class="pts"><progress class="bar bar-mini bar-accent" value="{{if gt $pts 0}}{{$pts}}{{else}}0{{end}}" max="{{$maxPts}}"></progress><b class="mono">{{$pts}}</b></span></td>
       <td class="n">{{.Commits}}</td><td class="n">{{.ActiveDays}}</td>
       <td class="n">{{num .MedianCommitSize}}</td><td class="n">{{pct .TestRatio}}</td><td class="n">{{pct .MessageQuality}}</td>
       <td class="n">{{.MRMerged}}</td><td class="n">{{hours .MRLeadTimeMedianH}}</td><td class="n">{{.ReviewsGiven}}</td>
@@ -168,7 +184,7 @@
 </section>
 {{end}}
 
-<section class="split">
+<section class="split" id="zerocracy">
   <div class="split-side">
     <span class="eyebrow">Zerocracy</span>
     <h2 class="display-s">{{if .AuthorView}}Мой вклад: баллы{{else}}Баллы за&nbsp;результат{{end}}</h2>
@@ -196,6 +212,48 @@
     {{end}}
   </div>
 </section>
+
+{{with .Scoring}}
+<section class="scoring-panel" aria-labelledby="scoring-title">
+  <div class="block-head">
+    <h2 class="display-xs" id="scoring-title">Настройки оценки</h2>
+    <form method="post" action="/projects/{{$p.ID}}/reports">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="from" value="{{$.Filter.From}}">
+      <input type="hidden" name="to" value="{{$.Filter.To}}">
+      <input type="hidden" name="team" value="{{$.Filter.TeamID}}">
+      <button class="btn btn-outline" type="submit">Сохранить оценку в отчёт</button>
+    </form>
+  </div>
+  <p class="note">Отчёт сохраняет баллы за выбранный период по проекту или команде.</p>
+  {{with .Message}}<p class="scoring-feedback" role="status">{{.}}</p>{{end}}
+  <details class="log scoring-editor" id="scoring-policy" {{if .Error}}open{{end}}>
+    <summary>Изменить правила проекта</summary>
+    <form method="post" action="{{.Action}}" class="scoring-form">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <p class="note">Правила действуют для всего проекта. Ноль отключает начисление или штраф.</p>
+      {{with .Error}}<p class="alert err" role="alert">{{.}}</p>{{end}}
+      {{range .Groups}}
+      <fieldset class="scoring-group">
+        <legend>{{.Title}}</legend>
+        <div class="form-grid scoring-grid">
+          {{range .Fields}}
+          <label class="field">{{.Label}}
+            <input type="number" name="{{.Name}}" value="{{.Value}}" min="{{.Min}}" max="{{.Max}}" step="1" required>
+          </label>
+          {{end}}
+        </div>
+      </fieldset>
+      {{end}}
+      <label class="field scoring-labels">Баллы за метки задач
+        <textarea name="label_points" rows="5" aria-describedby="scoring-label-hint" spellcheck="false">{{.Labels}}</textarea>
+        <span class="hint" id="scoring-label-hint">Одна метка на строку, например <code>size::m = 10</code>. Если у задачи несколько весовых меток, берётся наибольший вес.</span>
+      </label>
+      <button class="btn btn-accent" type="submit">Сохранить правила и пересчитать</button>
+    </form>
+  </details>
+</section>
+{{end}}
 
 {{with $d.Suggestions}}
 <section class="split">
