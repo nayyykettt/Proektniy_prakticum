@@ -258,6 +258,12 @@ func clientIP(r *http.Request) string {
 	if err != nil {
 		return r.RemoteAddr
 	}
+	// Локальный HTTPS-прокси перезаписывает X-Real-IP адресом клиента.
+	if peer := net.ParseIP(host); peer != nil && peer.IsLoopback() {
+		if forwarded := net.ParseIP(r.Header.Get("X-Real-IP")); forwarded != nil {
+			return forwarded.String()
+		}
+	}
 	return host
 }
 

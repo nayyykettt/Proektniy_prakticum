@@ -11,6 +11,7 @@
 <link rel="preload" href="/static/fonts/onest-cyr.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/onest-lat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{asset "app.css"}}">
+{{block "pageHead" .}}{{end}}
 </head>
 <body>
 {{if or .User.ID .Shared}}
