@@ -4,6 +4,7 @@ package report
 import (
 	"bytes"
 	"embed"
+	"encoding/base64"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"teampulse/internal/analysis"
 	"teampulse/internal/domain"
 	"teampulse/internal/metrics"
+	"teampulse/internal/web/static/fonts"
 	"teampulse/internal/zerocracy"
 )
 
@@ -60,13 +62,22 @@ var funcs = map[string]any{
 	"signed":   func(v int) string { return fmt.Sprintf("%+d", v) },
 	"delta":    Delta,
 	"bars":     bars,
+	"quality":  analysis.AssessQuality,
 	"add":      func(a, b int) int { return a + b },
 }
 
 var (
-	htmlTpl = htmltpl.Must(htmltpl.New("report.html").Funcs(funcs).ParseFS(tplFS, "templates/report.html"))
-	mdTpl   = texttpl.Must(texttpl.New("report.md").Funcs(funcs).ParseFS(tplFS, "templates/report.md"))
+	htmlTpl = htmltpl.Must(htmltpl.New("report.html").Funcs(funcs).Funcs(htmltpl.FuncMap{
+		"onestCyrillic": inlineFont(fonts.Cyrillic),
+		"onestLatin":    inlineFont(fonts.Latin),
+	}).ParseFS(tplFS, "templates/report.html"))
+	mdTpl = texttpl.Must(texttpl.New("report.md").Funcs(funcs).ParseFS(tplFS, "templates/report.md"))
 )
+
+func inlineFont(data []byte) func() htmltpl.URL {
+	encoded := htmltpl.URL("data:font/woff2;base64," + base64.StdEncoding.EncodeToString(data))
+	return func() htmltpl.URL { return encoded }
+}
 
 // Render выводит отчёт в нужном формате.
 func Render(w io.Writer, d *Data, format string) error {
@@ -205,26 +216,39 @@ func SeverityText(s analysis.Severity) string {
 
 type bar struct {
 	X, Y, W, H float64
+	Center     float64
 	Label      string
 	Value      int
+	ShowDate   bool
+}
+
+type weeklyChart struct {
+	Peak       int
+	ShowValues bool
+	Bars       []bar
 }
 
 // bars строит геометрию SVG-гистограммы коммитов по неделям для печатного отчёта.
-func bars(weeks []metrics.WeekPoint) []bar {
-	maxV := 1
+func bars(weeks []metrics.WeekPoint) *weeklyChart {
+	peak := 0
 	for _, w := range weeks {
-		maxV = max(maxV, w.Commits)
+		peak = max(peak, w.Commits)
 	}
-	const width, height = 640.0, 140.0
-	n := float64(max(len(weeks), 1))
-	step := width / n
-	out := make([]bar, 0, len(weeks))
+	if peak == 0 {
+		return nil
+	}
+	const left, width, height, baseline = 42.0, 358.0, 112.0, 136.0
+	step := width / float64(len(weeks))
+	barWidth := min(36, step*0.7)
+	labelStep := max(1, (len(weeks)+5)/6)
+	chart := &weeklyChart{Peak: peak, ShowValues: len(weeks) <= 8, Bars: make([]bar, 0, len(weeks))}
 	for i, w := range weeks {
-		h := float64(w.Commits) / float64(maxV) * height
-		out = append(out, bar{X: float64(i)*step + step*0.15, Y: height - h, W: step * 0.7, H: h,
-			Label: w.WeekStart.Format("02.01"), Value: w.Commits})
+		h := float64(w.Commits) / float64(peak) * height
+		center := left + (float64(i)+0.5)*step
+		chart.Bars = append(chart.Bars, bar{X: center - barWidth/2, Y: baseline - h, W: barWidth, H: h, Center: center,
+			Label: w.WeekStart.Format("02.01"), Value: w.Commits, ShowDate: i%labelStep == 0})
 	}
-	return out
+	return chart
 }
 
 func itoa(v int) string { return fmt.Sprint(v) }

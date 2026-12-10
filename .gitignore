@@ -5,3 +5,4 @@
 !.env.example
 .DS_Store
 coverage.out
+/DESIGN.md

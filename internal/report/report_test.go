@@ -51,6 +51,9 @@ func TestRenderAllFormats(t *testing.T) {
 	if strings.Contains(string(html), "<script>") {
 		t.Error("HTML-отчёт должен экранировать пользовательские данные")
 	}
+	if strings.Count(string(html), "data:font/woff2;base64,d09GMg") != 2 {
+		t.Error("HTML-отчёт должен содержать оба поднабора Onest")
+	}
 	var back Data
 	js, _ := Bytes(d, "json")
 	if err := json.Unmarshal(js, &back); err != nil || back.Snapshot.Summary.Commits != 1 {
@@ -75,5 +78,21 @@ func TestFormatting(t *testing.T) {
 	}
 	if Hours(v(5)) != "5.0 ч" || Hours(v(72)) != "3 дн" {
 		t.Errorf("Hours: %q %q", Hours(v(5)), Hours(v(72)))
+	}
+}
+
+func TestHTMLWeeklyActivity(t *testing.T) {
+	d := sample()
+	active, err := Bytes(d, "html")
+	if err != nil || !strings.Contains(string(active), `<svg viewBox="0 0 420 164"`) {
+		t.Fatalf("график за период с коммитами: %v", err)
+	}
+	d.Snapshot.Summary = metrics.Summary{}
+	for i := range d.Snapshot.Weekly {
+		d.Snapshot.Weekly[i].Commits = 0
+	}
+	empty, err := Bytes(d, "html")
+	if err != nil || !strings.Contains(string(empty), "За период нет коммитов") || strings.Contains(string(empty), "<svg") {
+		t.Fatalf("нулевой период должен показывать сообщение вместо графика: %v", err)
 	}
 }

@@ -22,6 +22,7 @@ const (
 	KindIssue      = "issue_closed"
 	KindCommit     = "commit_linked"
 	KindOverdue    = "overdue"
+	KindBoardTask  = "board_task_closed"
 )
 
 // KindTitles — подписи событий для UI и отчётов.
@@ -29,6 +30,7 @@ var KindTitles = map[string]string{
 	KindMRMerged: "Влитые MR", KindMRSmall: "Компактные MR", KindMRLarge: "Огромные MR",
 	KindMRNoReview: "MR без ревью", KindReview: "Ревью", KindIssue: "Закрытые задачи",
 	KindCommit: "Коммиты со ссылкой на задачу", KindOverdue: "Просроченные задачи",
+	KindBoardTask: "Закрытые задания на доске",
 }
 
 // Event — запись журнала: кто, когда, за что и сколько баллов.
@@ -106,6 +108,11 @@ func Evaluate(ds *domain.Dataset, p domain.Period, f metrics.Filter, pol Policy)
 		if openAtEnd && in(is.AssigneeID) && is.CreatedAt.Before(p.To) && age > time.Duration(pol.OverdueDays)*24*time.Hour {
 			emit(is.AssigneeID, p.To.Add(-time.Second), KindOverdue, pol.OverduePenalty, ref,
 				fmt.Sprintf("задача открыта %d дн. (SLA %d)", int(age.Hours()/24), pol.OverdueDays))
+		}
+	}
+	for _, award := range ds.BoardAwards {
+		if _, ok := ds.Authors[award.AuthorID]; ok && in(award.AuthorID) && p.Contains(award.ClosedAt) {
+			emit(award.AuthorID, award.ClosedAt, KindBoardTask, award.Points, fmt.Sprintf("Доска #%d", award.CardID), "Закрыто задание: "+award.Title)
 		}
 	}
 
