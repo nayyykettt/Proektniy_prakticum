@@ -1,0 +1,1 @@
+ALTER TABLE projects ADD COLUMN scoring_policy TEXT NOT NULL DEFAULT '';

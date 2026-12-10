@@ -407,6 +407,90 @@ func TestPagesRender(t *testing.T) {
 	}
 }
 
+func TestProjectScoringPolicy(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "policy-owner", "password-o")
+	other := e.signup(t, "policy-other", "password-u")
+	u, _, err := e.app.Store.UserByLogin(ctx, "policy-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "scoring", RepoURL: e.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.app.Sync(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	authors, err := e.app.Store.ListAuthors(ctx, p.ID)
+	if err != nil || len(authors) != 1 {
+		t.Fatalf("авторы: %v, %v", authors, err)
+	}
+	team := domain.Team{ProjectID: p.ID, Name: "Backend", MemberIDs: []int64{authors[0].ID}}
+	if err = e.app.Store.SaveTeam(ctx, &team); err != nil {
+		t.Fatal(err)
+	}
+	period := app.DefaultPeriod(30, time.Now())
+	filter := url.Values{
+		"from": {period.From.Format("2006-01-02")}, "to": {period.To.Add(-time.Second).Format("2006-01-02")}, "team": {fmt.Sprint(team.ID)},
+	}
+	projectURL := fmt.Sprintf("/projects/%d", p.ID)
+	resp, body := owner.get(projectURL + "?" + filter.Encode())
+	action := regexp.MustCompile(`action="([^"]+)" class="scoring-form"`).FindStringSubmatch(body)
+	if resp.StatusCode != http.StatusOK || len(action) != 2 || !strings.Contains(body, `name="commit_linked" value="1"`) {
+		t.Fatalf("панель с общей политикой: %d, %v", resp.StatusCode, action)
+	}
+	policyURL := html.UnescapeString(action[1])
+	form := url.Values{
+		"mr_merged": {"10"}, "mr_small_bonus": {"5"}, "mr_small_lines": {"200"},
+		"mr_large_penalty": {"-5"}, "mr_large_lines": {"400"}, "mr_no_review_penalty": {"-3"},
+		"review": {"3"}, "review_comment": {"1"}, "review_comment_cap": {"5"},
+		"issue_closed": {"5"}, "overdue_penalty": {"-2"}, "overdue_days": {"14"},
+		"commit_linked": {"4"}, "commit_linked_per_day": {"5"}, "label_points": {"Size::M = 12"},
+	}
+	if resp, _ = other.post(policyURL, form); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("доступ к чужой политике: %d", resp.StatusCode)
+	}
+	form.Del("csrf")
+	resp, body = owner.post(policyURL, form)
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Query().Get("team") != fmt.Sprint(team.ID) ||
+		!strings.Contains(body, "баллы пересчитаны") || !strings.Contains(body, `name="commit_linked" value="4"`) {
+		t.Fatalf("сохранение политики: %d, %s", resp.StatusCode, resp.Request.URL)
+	}
+	resp, _ = owner.post(projectURL+"/reports", filter)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("сохранение отчёта: %d", resp.StatusCode)
+	}
+	reports, err := e.app.Store.ListReports(ctx, p.ID, 1)
+	if err != nil || len(reports) != 1 || reports[0].TeamID != team.ID {
+		t.Fatalf("отчёты по команде: %v, %v", reports, err)
+	}
+	form.Set("label_points", "bug = 10\nBug = 20")
+	form.Set("commit_linked", "9")
+	resp, body = owner.post(policyURL, form)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "уже указана") ||
+		!strings.Contains(body, `name="commit_linked" value="9"`) {
+		t.Fatalf("ошибка ввода не возвращает черновик: %d", resp.StatusCode)
+	}
+	form.Set("label_points", "bug = 10")
+	form.Set("commit_linked", "0")
+	if resp, _ = owner.post(policyURL, form); resp.StatusCode != http.StatusOK {
+		t.Fatalf("отключение начисления: %d", resp.StatusCode)
+	}
+	saved, _, err := e.app.LoadReport(ctx, reports[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Contribution.Total != 20 || saved.Contribution.Policy.LabelPoints["size::m"] != 12 {
+		t.Fatalf("отчёт потерял баллы или правила: %+v", saved.Contribution)
+	}
+	current, err := e.app.Analyze(ctx, p.ID, period, app.Scope{TeamID: team.ID})
+	if err != nil || current.Contribution.Total != 0 {
+		t.Fatalf("правила не применены: %v, %v", current, err)
+	}
+}
+
 func TestReviewUserFlows(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

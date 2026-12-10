@@ -79,6 +79,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	page("GET /{$}", h.index)
 	page("POST /projects", h.createProject)
 	page("GET /projects/{id}", h.dashboard)
+	page("POST /projects/{id}/scoring", h.saveScoring)
 	page("POST /projects/{id}/sync", h.sync)
 	page("GET /projects/{id}/authors/{aid}", h.author)
 	page("GET /projects/{id}/reports", h.reports)
@@ -165,6 +166,7 @@ var flashes = map[string]string{
 	"saved": "Изменения сохранены.", "deleted": "Проект удалён.", "report": "Отчёт сформирован.",
 	"team": "Команда сохранена.", "team_deleted": "Команда удалена.", "merged": "Авторы объединены.",
 	"registered": "Аккаунт создан. Добавьте первый проект.",
+	"scoring":    "Правила оценки сохранены, баллы пересчитаны.",
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
@@ -447,6 +449,7 @@ type dashboardView struct {
 	Teams        []domain.Team
 	Data         *report.Data
 	KPIs         []KPI
+	Quality      *analysis.QualityScore
 	Metrics      []MetricRow
 	Heatmap      []HeatRow
 	Charts       ChartData
@@ -462,10 +465,11 @@ type dashboardView struct {
 	ShareToken   string
 	WorkStart    int // рамка рабочего дня на тепловой карте
 	WorkEnd      int
+	Scoring      *scoringForm
 }
 
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
-	h.analysisPage(w, r, 0)
+	h.analysisPage(w, r, 0, nil)
 }
 
 func (h *Handler) author(w http.ResponseWriter, r *http.Request) {
@@ -474,7 +478,7 @@ func (h *Handler) author(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	h.analysisPage(w, r, aid)
+	h.analysisPage(w, r, aid, nil)
 }
 
 func (h *Handler) sharedContribution(w http.ResponseWriter, r *http.Request) {
@@ -494,10 +498,10 @@ func (h *Handler) sharedContribution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.SetPathValue("id", parts[1])
-	h.analysisPage(w, r, aid)
+	h.analysisPage(w, r, aid, nil)
 }
 
-func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID int64) {
+func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID int64, draft *scoringForm) {
 	shared := r.URL.Path == "/shared/contribution"
 	p, ok := h.project(w, r)
 	if !ok {
@@ -534,6 +538,21 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 	v.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
 	v.ReportsURL = fmt.Sprintf("/projects/%d/reports?%s", p.ID, f.Query())
 	v.Shared = shared
+	status := http.StatusOK
+	if !shared && authorID == 0 {
+		v.Quality = analysis.AssessQuality(d.Snapshot.Summary)
+		v.Scoring = draft
+		if draft == nil {
+			v.Scoring = newScoringForm(&d.Contribution.Policy)
+			if r.URL.Query().Get("msg") == "scoring" {
+				v.Scoring.Message, v.Flash = v.Flash, ""
+			}
+		} else {
+			status, v.Refresh = http.StatusBadRequest, false
+			v.CurrentURL = v.DashboardURL
+		}
+		v.Scoring.Action = fmt.Sprintf("/projects/%d/scoring?%s#scoring-policy", p.ID, f.Query())
+	}
 	if shared {
 		v.ShareToken = r.URL.Query().Get("token")
 		v.Running, v.Refresh = false, false
@@ -610,7 +629,7 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 		v.Events = v.Events[:50]
 	}
 	v.Charts = charts(d)
-	h.render(w, r, http.StatusOK, "dashboard.html", v)
+	h.render(w, r, status, "dashboard.html", v)
 }
 
 func kpis(d *report.Data, author bool) []KPI {
@@ -620,6 +639,9 @@ func kpis(d *report.Data, author bool) []KPI {
 	}
 	if author {
 		keys[len(keys)-1] = "reviews_given"
+	} else {
+		// Второй показатель потока уступает место сводной оценке качества.
+		keys = append(keys[:1], keys[2:]...)
 	}
 	byKey := map[string]analysis.Trend{}
 	for _, t := range d.Trends {

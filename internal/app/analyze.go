@@ -28,6 +28,13 @@ func (a *App) Analyze(ctx context.Context, projectID int64, period domain.Period
 	if err != nil {
 		return nil, err
 	}
+	policy := a.Policy
+	if p.ScoringPolicy != "" {
+		policy = zerocracy.Policy{}
+		if err := json.Unmarshal([]byte(p.ScoringPolicy), &policy); err != nil {
+			return nil, fmt.Errorf("политика оценки проекта %d: %w", projectID, err)
+		}
+	}
 	filter, label, err := a.resolveScope(ctx, projectID, scope)
 	if err != nil {
 		return nil, err
@@ -49,7 +56,7 @@ func (a *App) Analyze(ctx context.Context, projectID int64, period domain.Period
 		Snapshot:        snap,
 		Trends:          trends,
 		Recommendations: analysis.Recommend(snap, trends),
-		Contribution:    zerocracy.Evaluate(ds, period, filter, a.Policy),
+		Contribution:    zerocracy.Evaluate(ds, period, filter, policy),
 	}
 	if scope.AuthorID == 0 {
 		d.Suggestions = zerocracy.Suggest(ds, period.To, filter, 20)

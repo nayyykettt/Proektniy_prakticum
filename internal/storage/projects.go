@@ -17,14 +17,14 @@ const sourceLockedSQL = `(last_synced_sha <> ''
 	OR EXISTS (SELECT 1 FROM issues WHERE project_id=projects.id))`
 
 const projectCols = `id, owner_id, name, repo_url, branch, provider, provider_url, provider_project_id,
-	token_enc, last_synced_sha, sync_status, sync_error, last_sync_at, created_at, ` + sourceLockedSQL
+	token_enc, last_synced_sha, sync_status, sync_error, last_sync_at, created_at, scoring_policy, ` + sourceLockedSQL
 
 func scanProject(row interface{ Scan(...any) error }) (domain.Project, error) {
 	var p domain.Project
 	var lastSync, owner sql.NullInt64
 	var created int64
 	err := row.Scan(&p.ID, &owner, &p.Name, &p.RepoURL, &p.Branch, &p.Provider, &p.ProviderURL,
-		&p.ProviderProjectID, &p.TokenEnc, &p.LastSyncedSHA, &p.SyncStatus, &p.SyncError, &lastSync, &created, &p.SourceLocked)
+		&p.ProviderProjectID, &p.TokenEnc, &p.LastSyncedSHA, &p.SyncStatus, &p.SyncError, &lastSync, &created, &p.ScoringPolicy, &p.SourceLocked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, domain.ErrNotFound
 	}
@@ -75,6 +75,15 @@ func (s *Store) UpdateProject(ctx context.Context, p *domain.Project) error {
 		return fmt.Errorf("%w: после импорта источник менять нельзя; создайте отдельный проект", domain.ErrConflict)
 	}
 	return nil
+}
+
+// SaveScoringPolicy обновляет только правила оценки проекта.
+func (s *Store) SaveScoringPolicy(ctx context.Context, id int64, policy string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET scoring_policy=? WHERE id=?`, policy, id)
+	if err != nil {
+		return err
+	}
+	return mustAffect(res)
 }
 
 // GetProject возвращает проект по ID.

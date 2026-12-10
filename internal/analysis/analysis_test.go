@@ -8,6 +8,24 @@ import (
 
 func f(v float64) *float64 { return &v }
 
+func TestAssessQuality(t *testing.T) {
+	if score := AssessQuality(metrics.Summary{}); score != nil {
+		t.Fatalf("без данных оценка должна отсутствовать: %+v", score)
+	}
+	withReview := metrics.Summary{TestRatio: f(80), ReviewCoverage: f(60), MessageQuality: f(100),
+		ReworkRate: f(20), LargeCommitShare: f(10), IssueLinkShare: f(0)}
+	if score := AssessQuality(withReview); score.Points != 75 || len(score.Factors) != 6 {
+		t.Fatalf("ожидается 75 по шести метрикам: %+v", score)
+	}
+	withReview.ReviewCoverage = nil
+	if score := AssessQuality(withReview); score.Points != 80 || len(score.Factors) != 5 {
+		t.Fatalf("без MR веса должны быть пересчитаны, ожидается 80: %+v", score)
+	}
+	if score := AssessQuality(metrics.Summary{TestRatio: f(0), ReworkRate: f(100)}); score.Points != 0 {
+		t.Fatalf("нулевая оценка при наличии данных: %+v", score)
+	}
+}
+
 func TestTrends(t *testing.T) {
 	cur := metrics.Summary{Commits: 110, MRLeadTimeMedianH: f(10), TestRatio: f(20), BusFactor: 2}
 	prev := metrics.Summary{Commits: 100, MRLeadTimeMedianH: f(20), TestRatio: f(40), BusFactor: 2}
