@@ -60,9 +60,9 @@
     {{with .Quality}}
     <div class="kpi-value"><span class="num-xl">{{.Points}}</span><span class="kpi-unit">из 100</span></div>
     <details class="kpi-quality-details">
-      <summary>Из чего складывается</summary>
+      <summary>Веса метрик</summary>
       <dl>{{range .Factors}}<div><dt>{{.Title}}</dt><dd>{{.Weight}}%</dd></div>{{end}}</dl>
-      <p>Это базовые веса. Если данных по метрике нет, её вес распределяется между остальными пропорционально.</p>
+      <p>Веса пересчитываются пропорционально по доступным метрикам.</p>
     </details>
     {{else}}
     <div class="kpi-value"><span class="num-xl">—</span></div>
@@ -188,7 +188,7 @@
   <div class="split-side">
     <span class="eyebrow">Zerocracy</span>
     <h2 class="display-s">{{if .AuthorView}}Мой вклад: баллы{{else}}Баллы за&nbsp;результат{{end}}</h2>
-    <p class="note">Начисляются автоматически по опубликованной политике: за влитые MR, ревью, закрытые задачи и связь коммитов с задачами. Штрафы — за огромные MR, влитие без ревью и просроченные задачи.</p>
+    <p class="note">Баллы за MR, ревью, задачи и коммиты начисляются по правилам проекта. За задания на доске разработчик получает указанную в карточке цену при закрытии. Штрафы учитываются в общем итоге.</p>
   </div>
   <div class="scores">
     {{range $d.Contribution.Scores}}

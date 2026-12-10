@@ -1,0 +1,182 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"teampulse/internal/app"
+	"teampulse/internal/domain"
+	"teampulse/internal/zerocracy"
+)
+
+func TestProjectBoard(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "board-owner", "owner-password")
+	other := e.signup(t, "board-other", "other-password")
+	u, _, err := e.app.Store.UserByLogin(ctx, "board-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "Доска проекта", RepoURL: e.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/projects/%d/board?days=7", p.ID)
+	load := func() domain.Board {
+		t.Helper()
+		b, err := e.app.Store.LoadBoard(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	change := func(action string, values url.Values) {
+		t.Helper()
+		values.Set("action", action)
+		values.Set("revision", fmt.Sprint(load().Revision))
+		resp, body := owner.post(path, values)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Доска обновлена") {
+			t.Fatalf("%s: %d, %s", action, resp.StatusCode, resp.Request.URL)
+		}
+	}
+	resp, body := owner.get(path)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `aria-current="page">Доска`) ||
+		!strings.Contains(body, "К выполнению") || len(load().Columns) != 3 {
+		t.Fatalf("пустая доска: %d", resp.StatusCode)
+	}
+	if resp, _ := other.get(path); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("чтение чужой доски: %d", resp.StatusCode)
+	}
+	if resp, _ := other.post(path, url.Values{"action": {"column-add"}, "title": {"Чужой столбец"}, "revision": {"0"}}); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("запись в чужую доску: %d", resp.StatusCode)
+	}
+	change("column-add", url.Values{"title": {"На проверке"}})
+	change("column-edit", url.Values{"column": {"4"}, "title": {"Ревью"}})
+	change("card-add", url.Values{"column": {"1"}, "title": {"Первая"}})
+	change("card-add", url.Values{"column": {"4"}, "title": {"Вторая"}})
+	change("card-move", url.Values{"card": {"5"}, "column": {"4"}, "before": {"6"}})
+	change("card-move", url.Values{"card": {"5"}, "column": {"4"}})
+	if got := load().Columns[3].Cards; len(got) != 2 || got[0].ID != 6 || got[1].ID != 5 {
+		t.Fatalf("порядок карточек: %+v", got)
+	}
+	change("card-edit", url.Values{"card": {"5"}, "column": {"2"}, "title": {"Исправлено"}, "description": {"<script>"}})
+	_, body = owner.get(path)
+	if !strings.Contains(body, "&lt;script&gt;") || strings.Contains(body, "<script>") {
+		t.Fatal("HTML внутри карточки должен экранироваться")
+	}
+	if resp, _ := owner.post(path, url.Values{"action": {"column-delete"}, "column": {"4"}, "revision": {fmt.Sprint(load().Revision)}}); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("занятый столбец без места для переноса: %d", resp.StatusCode)
+	}
+	stale := load().Revision
+	change("column-delete", url.Values{"column": {"4"}, "move_to": {"2"}})
+	if resp, _ := owner.post(path, url.Values{"action": {"card-delete"}, "card": {"5"}, "revision": {fmt.Sprint(stale)}}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("запись из старой вкладки: %d", resp.StatusCode)
+	}
+	got := load()
+	if len(got.Columns) != 3 || len(got.Columns[1].Cards) != 2 || got.Columns[1].Cards[0].Title != "Исправлено" || got.Columns[1].Cards[1].ID != 6 {
+		t.Fatalf("удаление столбца должно сохранить карточки: %+v", got)
+	}
+	change("card-delete", url.Values{"card": {"5"}})
+	if got := load().Columns[1].Cards; len(got) != 1 || got[0].ID != 6 {
+		t.Fatalf("удаление карточки: %+v", got)
+	}
+}
+
+func TestBoardTaskAward(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "award-owner", "owner-password")
+	u, _, err := e.app.Store.UserByLogin(ctx, "award-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := func(name string) int64 {
+		t.Helper()
+		p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: name, RepoURL: e.repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	projectID, foreignID := project("Задания с оценкой"), project("Другой репозиторий")
+	authored := time.Now().AddDate(-1, 0, 0)
+	local := []domain.Commit{
+		{SHA: "one", AuthorName: "Алиса", AuthorEmail: "alice@example.test", AuthoredAt: authored},
+		{SHA: "two", AuthorName: "Борис", AuthorEmail: "boris@example.test", AuthoredAt: authored},
+	}
+	foreign := []domain.Commit{{SHA: "three", AuthorName: "Внешний автор", AuthoredAt: authored}}
+	if err := e.app.Store.SaveCommits(ctx, projectID, local); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.app.Store.SaveCommits(ctx, foreignID, foreign); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/projects/%d/board", projectID)
+	load := func() domain.Board {
+		t.Helper()
+		b, err := e.app.Store.LoadBoard(ctx, projectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	change := func(status int, form url.Values) string {
+		t.Helper()
+		form.Set("revision", fmt.Sprint(load().Revision))
+		resp, body := owner.post(path, form)
+		if resp.StatusCode != status {
+			t.Fatalf("%s: статус %d, ожидался %d", form.Get("action"), resp.StatusCode, status)
+		}
+		return body
+	}
+	change(http.StatusBadRequest, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Ошибка"}, "points": {"-1"}})
+	created := change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Проверить импорт"}, "points": {"15"}})
+	if !strings.Contains(created, `class="board-card-points">15 баллов`) {
+		t.Fatal("открытая карточка не показывает цену")
+	}
+	closeForm := url.Values{"action": {"card-close"}, "card": {"4"}, "column": {"3"}, "title": {"Проверить импорт"}, "points": {"20"}}
+	change(http.StatusBadRequest, closeForm)
+	closeForm.Set("author", fmt.Sprint(foreign[0].AuthorID))
+	change(http.StatusBadRequest, closeForm)
+	if card := load().Columns[0].Cards[0]; card.Closed || card.Points != 15 {
+		t.Fatalf("неудачное закрытие изменило карточку: %+v", card)
+	}
+	closeForm.Set("author", fmt.Sprint(local[0].AuthorID))
+	body := change(http.StatusOK, closeForm)
+	if !strings.Contains(body, "+20 баллов · Алиса") || !strings.Contains(body, "Задание закрыто, баллы начислены") {
+		t.Fatal("доска не показывает начисление")
+	}
+	change(http.StatusConflict, closeForm)
+	change(http.StatusOK, url.Values{"action": {"card-edit"}, "card": {"4"}, "column": {"3"}, "title": {"Переименовано"}, "points": {"100"}})
+	if card := load().Columns[2].Cards[0]; !card.Closed || card.Points != 20 {
+		t.Fatalf("цена закрытого задания изменилась: %+v", card)
+	}
+	change(http.StatusOK, url.Values{"action": {"card-delete"}, "card": {"4"}})
+	change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Памятка"}, "points": {"0"}})
+	change(http.StatusOK, url.Values{"action": {"card-close"}, "card": {"5"}, "column": {"1"}, "title": {"Памятка"}})
+	if err := e.app.Store.MergeAuthors(ctx, projectID, local[1].AuthorID, local[0].AuthorID); err != nil {
+		t.Fatal(err)
+	}
+	period := app.DefaultPeriod(7, time.Now())
+	data, err := e.app.Analyze(ctx, projectID, period, app.Scope{AuthorID: local[1].AuthorID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := data.Contribution.Events
+	if len(events) != 1 || events[0].Kind != zerocracy.KindBoardTask || events[0].Points != 20 ||
+		events[0].Reason != "Закрыто задание: Проверить импорт" || len(data.Snapshot.Authors) != 1 {
+		t.Fatalf("журнал начислений: %+v", events)
+	}
+	b := load()
+	invalid := domain.BoardAward{CardID: 99, AuthorID: foreign[0].AuthorID, Points: 4, ClosedAt: time.Now()}
+	if err := e.app.Store.SaveBoard(ctx, projectID, b, &invalid); !errors.Is(err, domain.ErrInvalid) || load().Revision != b.Revision {
+		t.Fatalf("начисление вне проекта должно откатить сохранение доски: %v", err)
+	}
+}

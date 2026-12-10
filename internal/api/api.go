@@ -468,8 +468,8 @@ func ServeReport(w http.ResponseWriter, r *http.Request, a *app.App, rid int64, 
 	}
 	w.Header().Set("Content-Type", ctype)
 	if format == "html" && r.URL.Query().Get("download") != "1" {
-		// Самодостаточный HTML со встроенными стилями: разрешаем только их.
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+		// Самодостаточный HTML со встроенными стилями и шрифтами.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:")
 	} else {
 		// filename* (RFC 6266) — корректная передача кириллицы в имени файла.
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="report.%s"; filename*=UTF-8''%s`,

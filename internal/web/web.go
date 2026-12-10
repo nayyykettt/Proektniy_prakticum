@@ -30,7 +30,7 @@ import (
 //go:embed templates/*.html
 var templatesFS embed.FS
 
-//go:embed static
+//go:embed static/*.* static/fonts/*.woff2
 var staticFS embed.FS
 
 // Handler — обработчики страниц.
@@ -79,6 +79,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	page("GET /{$}", h.index)
 	page("POST /projects", h.createProject)
 	page("GET /projects/{id}", h.dashboard)
+	page("GET /projects/{id}/board", h.board)
+	page("POST /projects/{id}/board", h.updateBoard)
 	page("POST /projects/{id}/scoring", h.saveScoring)
 	page("POST /projects/{id}/sync", h.sync)
 	page("GET /projects/{id}/authors/{aid}", h.author)
@@ -148,6 +150,7 @@ type Base struct {
 	Tab          string
 	Refresh      bool // автообновление страницы во время синхронизации
 	DashboardURL string
+	BoardURL     string
 	ReportsURL   string
 	CurrentURL   string
 	Shared       bool
@@ -165,8 +168,11 @@ var flashes = map[string]string{
 	"created": "Проект создан. Запущена первая синхронизация.", "sync": "Синхронизация запущена.",
 	"saved": "Изменения сохранены.", "deleted": "Проект удалён.", "report": "Отчёт сформирован.",
 	"team": "Команда сохранена.", "team_deleted": "Команда удалена.", "merged": "Авторы объединены.",
-	"registered": "Аккаунт создан. Добавьте первый проект.",
-	"scoring":    "Правила оценки сохранены, баллы пересчитаны.",
+	"registered":    "Аккаунт создан. Добавьте первый проект.",
+	"scoring":       "Правила оценки сохранены, баллы пересчитаны.",
+	"board_saved":   "Доска обновлена.",
+	"board_closed":  "Задание закрыто.",
+	"board_awarded": "Задание закрыто, баллы начислены.",
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
@@ -536,6 +542,7 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 	}
 	v.Project, v.Tab, v.Refresh = p, "dashboard", v.Running
 	v.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
+	v.BoardURL = fmt.Sprintf("/projects/%d/board?%s", p.ID, f.Query())
 	v.ReportsURL = fmt.Sprintf("/projects/%d/reports?%s", p.ID, f.Query())
 	v.Shared = shared
 	status := http.StatusOK
@@ -749,6 +756,7 @@ func (h *Handler) reports(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Project, v.Tab = p, "reports"
 	v.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
+	v.BoardURL = fmt.Sprintf("/projects/%d/board?%s", p.ID, f.Query())
 	v.ReportsURL = fmt.Sprintf("/projects/%d/reports?%s", p.ID, f.Query())
 	if f.TeamID != 0 {
 		if _, err := h.App.Store.GetTeam(r.Context(), p.ID, f.TeamID); err != nil {

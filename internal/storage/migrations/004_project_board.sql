@@ -1,0 +1,2 @@
+ALTER TABLE projects ADD COLUMN board_payload TEXT NOT NULL DEFAULT '';
+ALTER TABLE projects ADD COLUMN board_revision INTEGER NOT NULL DEFAULT 0;

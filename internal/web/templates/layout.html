@@ -22,6 +22,7 @@
     <nav class="tabs" aria-label="Разделы проекта">
       <span class="crumb">{{.Name}}</span>
       <a href="{{if $.DashboardURL}}{{$.DashboardURL}}{{else}}/projects/{{.ID}}{{end}}" {{if eq $.Tab "dashboard"}}aria-current="page"{{end}}>Дашборд</a>
+      <a href="{{if $.BoardURL}}{{$.BoardURL}}{{else}}/projects/{{.ID}}/board{{end}}" {{if eq $.Tab "board"}}aria-current="page"{{end}}>Доска</a>
       <a href="{{if $.ReportsURL}}{{$.ReportsURL}}{{else}}/projects/{{.ID}}/reports{{end}}" {{if eq $.Tab "reports"}}aria-current="page"{{end}}>Отчёты</a>
       <a href="/projects/{{.ID}}/settings" {{if eq $.Tab "settings"}}aria-current="page"{{end}}>Настройки</a>
     </nav>

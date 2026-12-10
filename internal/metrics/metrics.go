@@ -154,6 +154,11 @@ func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapsho
 	computeProvider(ds, p, f, opt, &s, get)
 	owned := computeOwnership(ds, p, f, opt, &s)
 	s.Weekly = weekly(ds, p, f)
+	for _, award := range ds.BoardAwards {
+		if _, ok := ds.Authors[award.AuthorID]; ok && p.Contains(award.ClosedAt) && f.has(award.AuthorID) {
+			get(award.AuthorID)
+		}
+	}
 
 	for id, a := range acc {
 		au := ds.Authors[id]

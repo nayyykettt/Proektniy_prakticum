@@ -185,6 +185,9 @@ func (s *Store) LoadDataset(ctx context.Context, projectID int64, to time.Time) 
 	if ds.Issues, err = s.loadIssues(ctx, projectID, to); err != nil {
 		return nil, err
 	}
+	if ds.BoardAwards, err = s.ListBoardAwards(ctx, projectID, &to); err != nil {
+		return nil, err
+	}
 	return ds, nil
 }
 

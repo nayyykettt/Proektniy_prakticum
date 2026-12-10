@@ -1,0 +1,141 @@
+{{define "pageHead"}}<script src="{{asset "board.js"}}" defer></script>{{end}}
+{{define "boardTokens"}}
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.Board.Revision}}">
+{{end}}
+
+{{define "content"}}
+<section class="board-header">
+  <div class="hero-title">
+    <div class="crumbs"><a href="{{.DashboardURL}}">{{.Project.Name}}</a></div>
+    <h1 class="display-xl">Доска</h1>
+  </div>
+  <details class="board-create" {{if not .Board.Columns}}open{{end}}>
+    <summary class="btn btn-accent"><span aria-hidden="true">+</span> Добавить столбец</summary>
+    <form method="post" action="{{.BoardURL}}" class="board-form">
+      {{template "boardTokens" .}}
+      <label class="field">Название столбца<input name="title" maxlength="80" required></label>
+      <button class="btn btn-accent" name="action" value="column-add">Добавить</button>
+    </form>
+  </details>
+</section>
+
+{{if .Board.Columns}}
+<div class="board-scroll" role="region" aria-label="Столбцы доски" tabindex="0">
+  <div class="board-track">
+    {{range .Board.Columns}}
+    {{$column := .}}
+    <section class="board-column" data-column="{{.ID}}" id="column-{{.ID}}" aria-labelledby="column-title-{{.ID}}">
+      <div class="board-column-head">
+        <h2 id="column-title-{{.ID}}">{{.Title}}</h2>
+        <span class="board-count mono" title="Карточек">{{len .Cards}}</span>
+      </div>
+        <details class="board-column-menu">
+          <summary title="Настроить столбец" aria-label="Настроить столбец «{{.Title}}»">⋯</summary>
+          <form method="post" action="{{$.BoardURL}}" class="board-form">
+            {{template "boardTokens" $}}
+            <input type="hidden" name="column" value="{{.ID}}">
+            <label class="field">Название<input name="title" value="{{.Title}}" maxlength="80" required></label>
+            <button class="btn btn-outline" name="action" value="column-edit">Переименовать</button>
+            {{if .Cards}}
+              {{if gt (len $.Board.Columns) 1}}
+              <label class="field">Перенести карточки при удалении
+                <select name="move_to">
+                  <option value="">Выберите столбец</option>
+                  {{range $.Board.Columns}}{{if ne .ID $column.ID}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}
+                </select>
+              </label>
+              {{else}}<p class="hint">Создайте другой столбец или удалите карточки, чтобы убрать этот столбец.</p>{{end}}
+            {{end}}
+            {{if or (not .Cards) (gt (len $.Board.Columns) 1)}}
+            <button class="btn btn-danger" name="action" value="column-delete" formnovalidate>Удалить столбец</button>
+            {{end}}
+          </form>
+        </details>
+      <div class="board-cards">
+        {{range .Cards}}
+        <article class="board-card" data-card="{{.ID}}" id="card-{{.ID}}">
+          <button type="button" class="board-grip" aria-label="Переместить «{{.Title}}»" title="Перетащить карточку">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="3" r="1.3"/><circle cx="11" cy="3" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="13" r="1.3"/><circle cx="11" cy="13" r="1.3"/></svg>
+          </button>
+          <details class="board-card-editor" {{if eq .ID $.OpenCardID}}open{{end}}>
+            <summary>
+              <span class="board-card-title">{{.Title}}</span>
+              {{if or .Closed .Points}}
+              <span class="board-card-meta">
+                {{if .Closed}}<span class="board-card-status">Закрыто</span>{{end}}
+                {{with index $.Awards .ID}}
+                <span class="board-card-points">+{{.Points}} {{plural .Points "балл" "балла" "баллов"}} · {{index $.AuthorNames .AuthorID}}</span>
+                {{else}}{{if .Points}}
+                <span class="board-card-points">{{.Points}} {{plural .Points "балл" "балла" "баллов"}}</span>
+                {{end}}{{end}}
+              </span>
+              {{end}}
+              {{with .Description}}<span class="board-card-preview">{{.}}</span>{{end}}
+            </summary>
+            <form method="post" action="{{$.BoardURL}}" class="board-form">
+              {{template "boardTokens" $}}
+              <input type="hidden" name="card" value="{{.ID}}">
+              <label class="field">Название<input name="title" value="{{.Title}}" maxlength="120" required></label>
+              <label class="field">Описание<textarea name="description" rows="3" maxlength="4000">{{.Description}}</textarea></label>
+              {{if not .Closed}}
+              <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" required></label>
+              {{end}}
+              <label class="field">Столбец
+                <select name="column">
+                  {{range $.Board.Columns}}<option value="{{.ID}}" {{if eq .ID $column.ID}}selected{{end}}>{{.Title}}</option>{{end}}
+                </select>
+              </label>
+              {{if not .Closed}}
+                {{if $.Developers}}
+                <label class="field">Кому начислить баллы при закрытии
+                  <select name="author">
+                    <option value="">Выберите разработчика</option>
+                    {{range $.Developers}}
+                    <option value="{{.ID}}">{{.Name}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
+                    {{end}}
+                  </select>
+                  <span class="hint">Выберите разработчика, если цена задания больше нуля.</span>
+                </label>
+                {{else}}
+                <p class="hint">Синхронизируйте репозиторий, чтобы выбрать разработчика для начисления баллов.</p>
+                {{end}}
+              {{end}}
+              <div class="row-actions">
+                <button class="btn btn-accent" name="action" value="card-edit">Сохранить</button>
+                {{if not .Closed}}<button class="btn btn-outline" name="action" value="card-close">Закрыть задание</button>{{end}}
+                <button class="btn btn-danger" name="action" value="card-delete" formnovalidate>Удалить</button>
+              </div>
+            </form>
+          </details>
+        </article>
+        {{else}}
+        <p class="board-empty">Пока нет карточек</p>
+        {{end}}
+      </div>
+      <details class="board-add-card">
+        <summary class="btn btn-white"><span aria-hidden="true">+</span> Добавить карточку</summary>
+        <form method="post" action="{{$.BoardURL}}" class="board-form">
+          {{template "boardTokens" $}}
+          <input type="hidden" name="column" value="{{.ID}}">
+          <label class="field">Название<input name="title" maxlength="120" required></label>
+          <label class="field">Описание<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+          <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="0" required></label>
+          <button class="btn btn-accent" name="action" value="card-add">Добавить</button>
+        </form>
+      </details>
+    </section>
+    {{end}}
+  </div>
+</div>
+<form class="board-move-form" method="post" action="{{.BoardURL}}" hidden>
+  {{template "boardTokens" .}}
+  <input type="hidden" name="action" value="card-move">
+  <input type="hidden" name="card">
+  <input type="hidden" name="column">
+  <input type="hidden" name="before">
+</form>
+{{else}}
+<section class="empty"><p class="empty-title">На доске пока нет столбцов</p><p class="muted">Добавьте столбец, чтобы создать первую карточку.</p></section>
+{{end}}
+{{end}}

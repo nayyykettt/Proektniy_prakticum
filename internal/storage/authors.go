@@ -110,6 +110,7 @@ func (s *Store) MergeAuthors(ctx context.Context, projectID, dst, src int64) err
 			`UPDATE commits SET author_id=? WHERE author_id=?`,
 			`UPDATE merge_requests SET author_id=? WHERE author_id=?`,
 			`UPDATE issues SET assignee_id=? WHERE assignee_id=?`,
+			`UPDATE board_awards SET author_id=? WHERE author_id=?`,
 			`UPDATE OR IGNORE mr_reviews SET author_id=? WHERE author_id=?`,
 			`UPDATE OR IGNORE author_aliases SET author_id=? WHERE author_id=?`,
 			`UPDATE OR IGNORE team_members SET author_id=? WHERE author_id=?`,

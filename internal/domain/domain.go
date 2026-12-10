@@ -193,4 +193,5 @@ type Dataset struct {
 	Commits       []Commit // по возрастанию AuthoredAt
 	MergeRequests []MergeRequest
 	Issues        []Issue
+	BoardAwards   []BoardAward
 }
