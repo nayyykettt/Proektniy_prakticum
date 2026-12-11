@@ -3,7 +3,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -123,10 +125,18 @@ func PathID(r *http.Request, name string) (int64, error) {
 func decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return fmt.Errorf("%w: некорректный JSON: %v", domain.ErrInvalid, err)
+	err := dec.Decode(v)
+	if err == nil {
+		err = dec.Decode(new(json.RawMessage))
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
 	}
-	return nil
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return err
+	}
+	return fmt.Errorf("%w: ожидается один JSON-документ с известными полями", domain.ErrInvalid)
 }
 
 func (h *Handler) listProjects(w http.ResponseWriter, r *http.Request) {

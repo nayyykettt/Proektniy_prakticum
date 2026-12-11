@@ -2,6 +2,9 @@ package secure
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"time"
 )
@@ -57,5 +60,41 @@ func TestValidateRemoteURL(t *testing.T) {
 	}
 	if _, err := ValidateRemoteURL(ctx, "http://127.0.0.1:3000/r.git", true); err != nil {
 		t.Errorf("в dev-режиме локальный адрес разрешён: %v", err)
+	}
+}
+
+func TestRemoteAddressPolicy(t *testing.T) {
+	for _, raw := range []string{"127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.1.1", "::ffff:127.0.0.1", "fe80::1", "64:ff9b::a00:1", "2002:a00:1::1"} {
+		if isPublicAddress(netip.MustParseAddr(raw)) {
+			t.Errorf("non-public address accepted: %s", raw)
+		}
+	}
+	for _, raw := range []string{"8.8.8.8", "2606:4700:4700::1111"} {
+		if !isPublicAddress(netip.MustParseAddr(raw)) {
+			t.Errorf("public address rejected: %s", raw)
+		}
+	}
+	transport := NewRemoteClient(false, time.Second).Transport.(httpsOnlyTransport).Transport
+	if transport.Proxy != nil {
+		t.Fatal("proxy would bypass address validation")
+	}
+	if conn, err := transport.DialContext(context.Background(), "tcp", "127.0.0.1:443"); err == nil {
+		conn.Close()
+		t.Fatal("protected transport dialed a local address")
+	}
+}
+
+func TestRemoteClientRedirectPolicy(t *testing.T) {
+	client := NewRemoteClient(true, time.Second)
+	original := httptest.NewRequest(http.MethodGet, "https://git.example.test/project", nil)
+	for _, target := range []string{"https://other.example.test/project", "http://git.example.test/project", "https://git.example.test:8080/project"} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		if err := client.CheckRedirect(req, []*http.Request{original}); err != http.ErrUseLastResponse {
+			t.Errorf("redirect should stop at origin boundary: %s", target)
+		}
+	}
+	same := httptest.NewRequest(http.MethodGet, "https://git.example.test/new-path", nil)
+	if err := client.CheckRedirect(same, []*http.Request{original}); err != nil {
+		t.Fatalf("same-origin redirect: %v", err)
 	}
 }

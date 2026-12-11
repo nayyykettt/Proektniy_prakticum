@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/secure"
 )
 
 // T1Code — клиент REST API Т1 Код (Сфера.Код). Платформа совместима с GitLab API v4,
@@ -36,7 +37,7 @@ func NewT1Code(baseURL, projectID, token string, client *http.Client) (*T1Code, 
 		return nil, fmt.Errorf("%w: для Т1 Код нужны адрес инстанса и ID проекта", domain.ErrInvalid)
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = secure.NewRemoteClient(false, 30*time.Second)
 	}
 	return &T1Code{
 		base:    baseURL + "/api/v4",
@@ -370,10 +371,11 @@ func (c *T1Code) do(ctx context.Context, method, path string, q url.Values, body
 			lastErr = &retryAfter{d: time.Duration(secs) * time.Second, status: resp.StatusCode}
 			continue
 		}
-		if resp.StatusCode >= 400 {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			resp.Body.Close()
 			return nil, &APIError{Status: resp.StatusCode, Msg: statusText(resp.StatusCode)}
 		}
+		resp.Body = http.MaxBytesReader(nil, resp.Body, 16<<20)
 		return resp, nil
 	}
 	if ra, ok := lastErr.(*retryAfter); ok {

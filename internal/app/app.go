@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +43,7 @@ type App struct {
 // New создаёт прикладной слой.
 func New(cfg *config.Config, store *storage.Store, box *secure.Box, pol zerocracy.Policy, log *slog.Logger) *App {
 	a := &App{Cfg: cfg, Store: store, Box: box, Policy: pol, Log: log, running: map[int64]bool{}}
-	httpClient := &http.Client{Timeout: 60 * time.Second}
+	httpClient := secure.NewRemoteClient(cfg.AllowLocalRepos, 60*time.Second)
 	a.NewProvider = func(p domain.Project, token string) (provider.Provider, error) {
 		if p.Provider != domain.ProviderT1Code {
 			return nil, nil
@@ -305,7 +304,7 @@ func (a *App) syncGit(ctx context.Context, p domain.Project, res *SyncResult) (s
 	}
 	gctx, cancel := context.WithTimeout(ctx, a.Cfg.CloneTimeout)
 	defer cancel()
-	repo, err := gitparse.Open(gctx, p.RepoURL, a.repoDir(p.ID), token)
+	repo, err := gitparse.Open(gctx, p.RepoURL, a.repoDir(p.ID), token, a.Cfg.AllowLocalRepos)
 	if errors.Is(err, gitparse.ErrEmptyRepo) {
 		res.Warnings = append(res.Warnings, "репозиторий пуст")
 		return "", nil

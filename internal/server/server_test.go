@@ -626,3 +626,38 @@ func TestSharedContribution(t *testing.T) {
 		t.Fatal("ссылка принята как пользовательская сессия")
 	}
 }
+
+func TestRequestSecurityBoundaries(t *testing.T) {
+	e := newEnv(t)
+	for _, tc := range []struct {
+		path, body string
+		origin     string
+		limit      bool
+		want       int
+	}{
+		{"/api/projects", `{} {}`, "", false, http.StatusBadRequest},
+		{"/api/projects", `{}` + strings.Repeat(" ", 1<<20), "", true, http.StatusRequestEntityTooLarge},
+		{"/register", "login=reader", "https://unrelated.example.test", false, http.StatusForbidden},
+	} {
+		req, err := http.NewRequest(http.MethodPost, e.srv.URL+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.limit {
+			req.ContentLength = -1 // exercise the streaming body limit
+		}
+		req.Header.Set("Authorization", "Bearer api-token")
+		req.Header.Set("Content-Type", "application/json")
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: status=%d, want=%d, cache=%q", tc.path, resp.StatusCode, tc.want, resp.Header.Get("Cache-Control"))
+		}
+	}
+}

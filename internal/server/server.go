@@ -33,5 +33,5 @@ func New(a *app.App, auth *httpx.Auth) (http.Handler, error) {
 		return nil, err
 	}
 	pages.Register(mux)
-	return httpx.Chain(mux, httpx.Logging(a.Log), httpx.SecurityHeaders, httpx.LimitBody(1<<20)), nil
+	return httpx.Chain(mux, httpx.Logging(a.Log), httpx.SecurityHeaders, http.NewCrossOriginProtection().Handler, httpx.LimitBody(1<<20)), nil
 }

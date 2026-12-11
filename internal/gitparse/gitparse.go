@@ -31,9 +31,9 @@ func IsLocalPath(src string) bool {
 	return !strings.Contains(src, "://") || strings.HasPrefix(src, "file://")
 }
 
-// Open возвращает репозиторий, готовый к чтению: локальный открывает на месте,
+// open возвращает репозиторий, готовый к чтению: локальный открывает на месте,
 // удалённый клонирует в dir (bare) или обновляет существующий клон через fetch.
-func Open(ctx context.Context, src, dir, token string) (*git.Repository, error) {
+func open(ctx context.Context, src, dir, token string) (*git.Repository, error) {
 	if IsLocalPath(src) {
 		repo, err := git.PlainOpenWithOptions(strings.TrimPrefix(src, "file://"), &git.PlainOpenOptions{DetectDotGit: true})
 		if err != nil {

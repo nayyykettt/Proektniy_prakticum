@@ -86,8 +86,8 @@ func fakeT1(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	return srv, &hits429
 }
 
-func newClient(t *testing.T, url, token string) *T1Code {
-	c, err := NewT1Code(url+"/", "group/app", token, nil)
+func newClient(t *testing.T, srv *httptest.Server, token string) *T1Code {
+	c, err := NewT1Code(srv.URL+"/", "group/app", token, srv.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func newClient(t *testing.T, url, token string) *T1Code {
 
 func TestFetchMergeRequests(t *testing.T) {
 	srv, hits := fakeT1(t)
-	c := newClient(t, srv.URL, "secret")
+	c := newClient(t, srv, "secret")
 	mrs, err := c.FetchMergeRequests(context.Background(), time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestFetchMoreThan500MergeRequests(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	mrs, err := newClient(t, srv.URL, "").FetchMergeRequests(context.Background(), time.Time{})
+	mrs, err := newClient(t, srv, "").FetchMergeRequests(context.Background(), time.Time{})
 	if err != nil || len(mrs) != 501 || notes.Load() != 501 {
 		t.Fatalf("MR=%d notes=%d err=%v", len(mrs), notes.Load(), err)
 	}
@@ -163,7 +163,7 @@ func TestFetchMoreThan500MergeRequests(t *testing.T) {
 
 func TestFetchIssuesAndAssign(t *testing.T) {
 	srv, _ := fakeT1(t)
-	c := newClient(t, srv.URL, "secret")
+	c := newClient(t, srv, "secret")
 	issues, err := c.FetchIssues(context.Background(), time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestFetchIssuesAndAssign(t *testing.T) {
 
 func TestUnauthorized(t *testing.T) {
 	srv, _ := fakeT1(t)
-	c := newClient(t, srv.URL, "wrong")
+	c := newClient(t, srv, "wrong")
 	_, err := c.FetchIssues(context.Background(), time.Time{})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnauthorized {
@@ -197,7 +197,7 @@ func TestServerDown(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srv.Close()
-	c := newClient(t, srv.URL, "x")
+	c := newClient(t, srv, "x")
 	if _, err := c.FetchIssues(context.Background(), time.Time{}); err == nil {
 		t.Fatal("ожидалась ошибка при 502")
 	}

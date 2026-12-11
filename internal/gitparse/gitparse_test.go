@@ -19,7 +19,7 @@ func TestParseIncremental(t *testing.T) {
 	r.Commit(testutil.FakeCommit{Author: "Анна", Email: "anna@corp.ru", When: base.Add(time.Hour), Message: "test: add",
 		Files: map[string]string{"main_test.go": testutil.Lines(4, "t")}})
 
-	repo, err := Open(ctx, r.Dir, "", "")
+	repo, err := Open(ctx, r.Dir, "", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestParseLimitsAndBadDates(t *testing.T) {
 		r.Commit(testutil.FakeCommit{Author: "A", Email: "a@x", When: now.Add(-time.Duration(3-i) * time.Hour),
 			Message: "c", Files: map[string]string{"a": testutil.Lines(i+2, "a")}})
 	}
-	repo, _ := Open(ctx, r.Dir, "", "")
+	repo, _ := Open(ctx, r.Dir, "", "", true)
 	head, _ := ResolveBranch(repo, "")
 
 	res, err := Parse(ctx, repo, head, ParseOptions{})
@@ -88,12 +88,12 @@ func TestParseLimitsAndBadDates(t *testing.T) {
 func TestResolveUnknownBranch(t *testing.T) {
 	r := testutil.NewRepo(t)
 	r.Commit(testutil.FakeCommit{Author: "A", Email: "a@x", When: time.Now(), Message: "m", Files: map[string]string{"a": "1"}})
-	repo, _ := Open(context.Background(), r.Dir, "", "")
+	repo, _ := Open(context.Background(), r.Dir, "", "", true)
 	if _, err := ResolveBranch(repo, "nope"); err == nil {
 		t.Fatal("ожидалась ошибка для несуществующей ветки")
 	}
 	empty := testutil.NewRepo(t)
-	repo, _ = Open(context.Background(), empty.Dir, "", "")
+	repo, _ = Open(context.Background(), empty.Dir, "", "", true)
 	if _, err := ResolveBranch(repo, ""); err != ErrEmptyRepo {
 		t.Fatalf("пустой репозиторий: got %v", err)
 	}

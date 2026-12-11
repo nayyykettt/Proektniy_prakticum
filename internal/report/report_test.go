@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -95,4 +96,29 @@ func TestHTMLWeeklyActivity(t *testing.T) {
 	if err != nil || !strings.Contains(string(empty), "За период нет коммитов") || strings.Contains(string(empty), "<svg") {
 		t.Fatalf("нулевой период должен показывать сообщение вместо графика: %v", err)
 	}
+}
+
+func TestCSVUserTextIsLiteral(t *testing.T) {
+	d := sample()
+	d.Project.Name = "=1+1"
+	d.Snapshot.Authors[0].Name = "  +1"
+	var out strings.Builder
+	if err := Render(&out, d, "csv"); err != nil {
+		t.Fatal(err)
+	}
+	r := csv.NewReader(strings.NewReader(strings.TrimPrefix(out.String(), "\ufeff")))
+	r.Comma, r.FieldsPerRecord = ';', -1
+	rows, err := r.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0][1] != "'=1+1" {
+		t.Fatalf("project cell: %q", rows[0][1])
+	}
+	for _, row := range rows {
+		if row[0] == "'  +1" {
+			return
+		}
+	}
+	t.Fatal("escaped author name not found")
 }
