@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	"teampulse/internal/analysis"
@@ -43,21 +44,34 @@ func (a *App) Analyze(ctx context.Context, projectID int64, period domain.Period
 	if err != nil {
 		return nil, err
 	}
+	ds.Delivery, err = a.Store.LoadDelivery(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ds.Delivery.ObservedAt = now
 	ds = metrics.WithoutBots(ds) // активность ботов (dependabot, renovate, CI) не относится к работе команды
 	opt := a.MetricOptions()
 	snap := metrics.Compute(ds, period, filter, opt)
 	prev := metrics.Compute(ds, period.Previous(), filter, opt)
 	trends := analysis.Trends(snap.Summary, prev.Summary)
 	d := &report.Data{
-		Project:         p,
-		Scope:           label,
-		Period:          period,
-		GeneratedAt:     time.Now().UTC(),
-		Snapshot:        snap,
-		Trends:          trends,
-		Recommendations: analysis.Recommend(snap, trends),
-		Contribution:    zerocracy.Evaluate(ds, period, filter, policy),
+		Project:          p,
+		Scope:            label,
+		Period:           period,
+		GeneratedAt:      now,
+		Snapshot:         snap,
+		PreviousDelivery: prev.Delivery,
+		Trends:           trends,
+		Recommendations:  analysis.Recommend(snap, trends),
+		Contribution:     zerocracy.Evaluate(ds, period, filter, policy),
 	}
+	for id, author := range ds.Authors {
+		if (filter == nil || filter[id]) && !metrics.IsBot(author) {
+			d.DeliveryRoster = append(d.DeliveryRoster, author.Name)
+		}
+	}
+	sort.Strings(d.DeliveryRoster)
 	if scope.AuthorID == 0 {
 		d.Suggestions = zerocracy.Suggest(ds, period.To, filter, 20)
 	} else {

@@ -194,4 +194,5 @@ type Dataset struct {
 	MergeRequests []MergeRequest
 	Issues        []Issue
 	BoardAwards   []BoardAward
+	Delivery      DeliveryData
 }

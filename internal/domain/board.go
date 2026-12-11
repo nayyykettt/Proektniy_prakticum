@@ -18,11 +18,14 @@ type BoardColumn struct {
 }
 
 type BoardCard struct {
-	ID          int64  `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Points      int    `json:"points"`
-	Closed      bool   `json:"closed"`
+	ID          int64      `json:"id"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Points      int        `json:"points"`
+	Closed      bool       `json:"closed"`
+	Type        string     `json:"type,omitempty"`
+	Size        string     `json:"size,omitempty"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
 }
 
 type BoardAward struct {
@@ -33,9 +36,11 @@ type BoardAward struct {
 	ClosedAt time.Time
 }
 
+const BoardInProgressColumnID int64 = 2
+
 func NewBoard() Board {
 	return Board{NextID: 4, Columns: []BoardColumn{
-		{ID: 1, Title: "К выполнению"}, {ID: 2, Title: "В работе"}, {ID: 3, Title: "Готово"},
+		{ID: 1, Title: "К выполнению"}, {ID: BoardInProgressColumnID, Title: "В работе"}, {ID: 3, Title: "Готово"},
 	}}
 }
 

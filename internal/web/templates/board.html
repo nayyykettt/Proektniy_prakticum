@@ -63,7 +63,7 @@
               <span class="board-card-title">{{.Title}}</span>
               {{if or .Closed .Points}}
               <span class="board-card-meta">
-                {{if .Closed}}<span class="board-card-status">Закрыто</span>{{end}}
+                {{if .Closed}}<span class="board-card-status">Принято</span>{{end}}
                 {{with index $.Awards .ID}}
                 <span class="board-card-points">+{{.Points}} {{plural .Points "балл" "балла" "баллов"}} · {{index $.AuthorNames .AuthorID}}</span>
                 {{else}}{{if .Points}}
@@ -79,6 +79,9 @@
               <label class="field">Название<input name="title" value="{{.Title}}" maxlength="120" required></label>
               <label class="field">Описание<textarea name="description" rows="3" maxlength="4000">{{.Description}}</textarea></label>
               {{if not .Closed}}
+              <label class="field">Тип задачи<input name="type" maxlength="40" value="{{.Type}}"></label>
+              <label class="field">Размер задачи<input name="size" maxlength="20" value="{{.Size}}" placeholder="Например, S, M или L"></label>
+              {{if .StartedAt}}<span class="hint">В работе с {{.StartedAt.Format "02.01.2006 15:04"}} UTC</span>{{end}}
               <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" required></label>
               {{end}}
               <label class="field">Столбец
@@ -88,14 +91,14 @@
               </label>
               {{if not .Closed}}
                 {{if $.Developers}}
-                <label class="field">Кому начислить баллы при закрытии
+                <label class="field">Исполнитель при приёмке
                   <select name="author">
                     <option value="">Выберите разработчика</option>
                     {{range $.Developers}}
                     <option value="{{.ID}}">{{.Name}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
                     {{end}}
                   </select>
-                  <span class="hint">Выберите разработчика, если цена задания больше нуля.</span>
+                  <span class="hint">Исполнитель определяет командный срез. Для начисления баллов его нужно указать.</span>
                 </label>
                 {{else}}
                 <p class="hint">Синхронизируйте репозиторий, чтобы выбрать разработчика для начисления баллов.</p>
@@ -103,7 +106,7 @@
               {{end}}
               <div class="row-actions">
                 <button class="btn btn-accent" name="action" value="card-edit">Сохранить</button>
-                {{if not .Closed}}<button class="btn btn-outline" name="action" value="card-close">Закрыть задание</button>{{end}}
+                {{if not .Closed}}{{if not .StartedAt}}<button class="btn btn-outline" name="action" value="card-start">Отметить начало работы</button>{{end}}<button class="btn btn-outline" name="action" value="card-close">Принять задание</button>{{end}}
                 <button class="btn btn-danger" name="action" value="card-delete" formnovalidate>Удалить</button>
               </div>
             </form>
@@ -120,6 +123,8 @@
           <input type="hidden" name="column" value="{{.ID}}">
           <label class="field">Название<input name="title" maxlength="120" required></label>
           <label class="field">Описание<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+          <label class="field">Тип задачи<input name="type" maxlength="40"></label>
+          <label class="field">Размер задачи<input name="size" maxlength="20" placeholder="Например, S, M или L"></label>
           <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="0" required></label>
           <button class="btn btn-accent" name="action" value="card-add">Добавить</button>
         </form>

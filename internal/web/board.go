@@ -91,13 +91,50 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, http.StatusConflict, "board.html", v)
 		return
 	}
+	action := r.PostForm.Get("action")
+	previousID, _ := strconv.ParseInt(r.PostForm.Get("card"), 10, 64)
+	previousColumn, _ := v.Board.CardIndex(previousID)
+	wasInProgress := previousColumn >= 0 && v.Board.Columns[previousColumn].ID == domain.BoardInProgressColumnID
+	workCount := 0
+	if i := v.Board.ColumnIndex(domain.BoardInProgressColumnID); i >= 0 {
+		workCount = len(v.Board.Columns[i].Cards)
+	}
 	anchor, err := applyBoardChange(&v.Board, r.PostForm)
 	var award *domain.BoardAward
+	var accepted *domain.AcceptedTask
+	cardID, _ := strconv.ParseInt(strings.TrimPrefix(anchor, "#card-"), 10, 64)
+	now := time.Now().UTC().Truncate(time.Second)
+	if err == nil && cardID > 0 {
+		col, row := v.Board.CardIndex(cardID)
+		if col >= 0 {
+			card := &v.Board.Columns[col].Cards[row]
+			enteredWork := !wasInProgress && v.Board.Columns[col].ID == domain.BoardInProgressColumnID && action != "card-close"
+			if !card.Closed && card.StartedAt == nil && (action == "card-start" || enteredWork) {
+				card.StartedAt = &now
+			}
+		}
+	}
 	message := "board_saved"
-	if err == nil && r.PostForm.Get("action") == "card-close" {
-		cardID, _ := strconv.ParseInt(r.PostForm.Get("card"), 10, 64)
+	if err == nil && action == "column-delete" && anchor == fmt.Sprintf("#column-%d", domain.BoardInProgressColumnID) {
+		i := v.Board.ColumnIndex(domain.BoardInProgressColumnID)
+		for j := workCount; j < len(v.Board.Columns[i].Cards); j++ {
+			card := &v.Board.Columns[i].Cards[j]
+			if !card.Closed && card.StartedAt == nil {
+				card.StartedAt = &now
+			}
+		}
+	}
+	if err == nil && action == "card-close" {
 		authorID, _ := strconv.ParseInt(r.PostForm.Get("author"), 10, 64)
-		award, err = closeBoardCard(&v.Board, cardID, authorID, v.Developers)
+		award, err = closeBoardCard(&v.Board, cardID, authorID, v.Developers, now)
+		if err == nil {
+			col, row := v.Board.CardIndex(cardID)
+			card := v.Board.Columns[col].Cards[row]
+			accepted = &domain.AcceptedTask{
+				CardID: cardID, AuthorID: authorID, Title: card.Title, Type: card.Type,
+				Size: card.Size, StartedAt: card.StartedAt, AcceptedAt: now,
+			}
+		}
 		message = "board_closed"
 		if award != nil {
 			message = "board_awarded"
@@ -110,7 +147,7 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, status, "board.html", v)
 		return
 	}
-	if err := h.App.Store.SaveBoard(r.Context(), v.Project.ID, v.Board, award); err != nil {
+	if err := h.App.Store.SaveBoard(r.Context(), v.Project.ID, v.Board, award, accepted); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -126,11 +163,29 @@ func applyBoardChange(b *domain.Board, form url.Values) (string, error) {
 	switch action {
 	case "column-add", "column-edit", "column-delete":
 		return changeBoardColumn(b, action, id("column"), id("move_to"), strings.TrimSpace(form.Get("title")))
+	case "card-start":
+		cardID := id("card")
+		col, _ := b.CardIndex(cardID)
+		if col < 0 {
+			return "", domain.ErrNotFound
+		}
+		return fmt.Sprintf("#card-%d", cardID), nil
 	case "card-move":
 		cardID := id("card")
 		return fmt.Sprintf("#card-%d", cardID), b.MoveCard(cardID, id("column"), id("before"))
 	case "card-add", "card-edit", "card-delete", "card-close":
 		card := domain.BoardCard{ID: id("card"), Title: strings.TrimSpace(form.Get("title")), Description: strings.TrimSpace(form.Get("description"))}
+		card.Type = strings.TrimSpace(form.Get("type"))
+		card.Size = strings.TrimSpace(form.Get("size"))
+		if col, row := b.CardIndex(card.ID); col >= 0 {
+			previous := b.Columns[col].Cards[row]
+			if previous.Closed || !form.Has("type") {
+				card.Type = previous.Type
+			}
+			if previous.Closed || !form.Has("size") {
+				card.Size = previous.Size
+			}
+		}
 		return changeBoardCard(b, action, id("column"), card, strings.TrimSpace(form.Get("points")))
 	default:
 		return "", fmt.Errorf("%w: неизвестное действие с доской", domain.ErrInvalid)
@@ -177,6 +232,9 @@ func changeBoardCard(b *domain.Board, action string, columnID int64, card domain
 			return "", fmt.Errorf("%w: описание карточки должно быть не длиннее 4000 символов", domain.ErrInvalid)
 		}
 	}
+	if action != "card-delete" && (utf8.RuneCountInString(card.Type) > 40 || utf8.RuneCountInString(card.Size) > 20) {
+		return "", fmt.Errorf("%w: тип задачи — до 40 символов, размер — до 20", domain.ErrInvalid)
+	}
 	if action == "card-add" {
 		points, err := boardCardPrice(price, 0)
 		if err != nil {
@@ -204,7 +262,7 @@ func changeBoardCard(b *domain.Board, action string, columnID int64, card domain
 		return "", domain.ErrNotFound
 	}
 	previous := b.Columns[from].Cards[i]
-	card.Closed, card.Points = previous.Closed, previous.Points
+	card.Closed, card.Points, card.StartedAt = previous.Closed, previous.Points, previous.StartedAt
 	if !card.Closed {
 		points, err := boardCardPrice(price, previous.Points)
 		if err != nil {
@@ -232,7 +290,7 @@ func boardCardPrice(value string, current int) (int, error) {
 	return points, nil
 }
 
-func closeBoardCard(b *domain.Board, cardID, authorID int64, developers []domain.Author) (*domain.BoardAward, error) {
+func closeBoardCard(b *domain.Board, cardID, authorID int64, developers []domain.Author, now time.Time) (*domain.BoardAward, error) {
 	col, row := b.CardIndex(cardID)
 	if col < 0 {
 		return nil, domain.ErrNotFound
@@ -241,12 +299,12 @@ func closeBoardCard(b *domain.Board, cardID, authorID int64, developers []domain
 	if card.Closed {
 		return nil, fmt.Errorf("%w: задание уже закрыто", domain.ErrConflict)
 	}
-	if card.Points > 0 && !slices.ContainsFunc(developers, func(a domain.Author) bool { return a.ID == authorID }) {
+	if (card.Points > 0 || authorID != 0) && !slices.ContainsFunc(developers, func(a domain.Author) bool { return a.ID == authorID }) {
 		return nil, fmt.Errorf("%w: выберите разработчика для начисления баллов", domain.ErrInvalid)
 	}
 	card.Closed = true
 	if card.Points == 0 {
 		return nil, nil
 	}
-	return &domain.BoardAward{CardID: card.ID, AuthorID: authorID, Points: card.Points, Title: card.Title, ClosedAt: time.Now().UTC()}, nil
+	return &domain.BoardAward{CardID: card.ID, AuthorID: authorID, Points: card.Points, Title: card.Title, ClosedAt: now}, nil
 }

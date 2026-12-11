@@ -25,15 +25,17 @@ import (
 // Data — всё содержимое отчёта. Сохраняется в БД как JSON, поэтому
 // старый отчёт можно перевыгрузить в любом формате без пересчёта.
 type Data struct {
-	Project         domain.Project            `json:"project"`
-	Scope           string                    `json:"scope"` // «Весь проект», «Команда Backend», «Разработчик Иван»
-	Period          domain.Period             `json:"period"`
-	GeneratedAt     time.Time                 `json:"generated_at"`
-	Snapshot        metrics.Snapshot          `json:"snapshot"`
-	Trends          []analysis.Trend          `json:"trends"`
-	Recommendations []analysis.Recommendation `json:"recommendations"`
-	Contribution    zerocracy.Contribution    `json:"contribution"`
-	Suggestions     []zerocracy.Suggestion    `json:"suggestions"`
+	Project          domain.Project            `json:"project"`
+	Scope            string                    `json:"scope"` // «Весь проект», «Команда Backend», «Разработчик Иван»
+	Period           domain.Period             `json:"period"`
+	GeneratedAt      time.Time                 `json:"generated_at"`
+	DeliveryRoster   []string                  `json:"delivery_roster,omitempty"`
+	PreviousDelivery metrics.DeliveryCoverage  `json:"previous_delivery"`
+	Snapshot         metrics.Snapshot          `json:"snapshot"`
+	Trends           []analysis.Trend          `json:"trends"`
+	Recommendations  []analysis.Recommendation `json:"recommendations"`
+	Contribution     zerocracy.Contribution    `json:"contribution"`
+	Suggestions      []zerocracy.Suggestion    `json:"suggestions"`
 }
 
 // Formats — поддерживаемые форматы и их MIME-типы.
@@ -64,6 +66,11 @@ var funcs = map[string]any{
 	"bars":     bars,
 	"quality":  analysis.AssessQuality,
 	"add":      func(a, b int) int { return a + b },
+	"deliveryMetric": func(key string) bool {
+		d, ok := metrics.DefinitionByKey(key)
+		return ok && d.Group == metrics.DeliveryGroup
+	},
+	"mdCell": strings.NewReplacer("\\", "\\\\", "|", "\\|", "<", "&lt;", ">", "&gt;", "\r", " ", "\n", " ").Replace,
 }
 
 var (
@@ -120,6 +127,14 @@ func renderCSV(w io.Writer, d *Data) error {
 	for _, t := range d.Trends {
 		rows = append(rows, []string{t.Title, Num(t.Current), t.Unit, Num(t.Previous), Num(t.DeltaPct), VerdictText(t.Verdict)})
 	}
+	rows = append(rows, []string{}, []string{"Тип задачи", "Размер", "Принято", "Период"})
+	for _, mix := range d.Snapshot.Delivery.TaskMix {
+		rows = append(rows, []string{csvText(mix.Type), csvText(mix.Size), fmt.Sprint(mix.Count), "Текущий"})
+	}
+	for _, mix := range d.PreviousDelivery.TaskMix {
+		rows = append(rows, []string{csvText(mix.Type), csvText(mix.Size), fmt.Sprint(mix.Count), "Предыдущий"})
+	}
+	rows = append(rows, []string{"Состав среза", csvText(strings.Join(d.DeliveryRoster, ", "))})
 	rows = append(rows, []string{}, []string{"Разработчик", "Коммиты", "Активные дни", "Строк +", "Строк -",
 		"Медиана коммита", "Коммиты с тестами, %", "Качество сообщений, %", "MR влито", "Lead time MR, ч",
 		"Ревью", "Задачи закрыты", "Файлов во владении", "Баллы Zerocracy"})
@@ -132,9 +147,9 @@ func renderCSV(w io.Writer, d *Data) error {
 			Num(a.MedianCommitSize), Num(a.TestRatio), Num(a.MessageQuality), itoa(a.MRMerged), Num(a.MRLeadTimeMedianH),
 			itoa(a.ReviewsGiven), itoa(a.IssuesClosed), itoa(a.FilesOwned), itoa(points[a.AuthorID])})
 	}
-	rows = append(rows, []string{}, []string{"Неделя", "Коммиты", "Активные авторы", "MR влито", "Задачи закрыты"})
+	rows = append(rows, []string{}, []string{"Неделя", "Коммиты", "Активные авторы", "MR влито", "Задачи закрыты", "Принятые задачи"})
 	for _, wp := range d.Snapshot.Weekly {
-		rows = append(rows, []string{wp.WeekStart.Format("2006-01-02"), itoa(wp.Commits), itoa(wp.ActiveAuthors), itoa(wp.MRMerged), itoa(wp.IssuesClosed)})
+		rows = append(rows, []string{wp.WeekStart.Format("2006-01-02"), itoa(wp.Commits), itoa(wp.ActiveAuthors), itoa(wp.MRMerged), itoa(wp.IssuesClosed), Num(wp.AcceptedTasks)})
 	}
 	rows = append(rows, []string{}, []string{"Важность", "Вывод", "Рекомендация"})
 	for _, r := range d.Recommendations {
@@ -145,6 +160,16 @@ func renderCSV(w io.Writer, d *Data) error {
 	}
 	cw.Flush()
 	return cw.Error()
+}
+
+func csvText(value string) string {
+	switch trimmed := strings.TrimLeft(value, " \t\r\n"); {
+	case strings.HasPrefix(trimmed, "="), strings.HasPrefix(trimmed, "+"),
+		strings.HasPrefix(trimmed, "-"), strings.HasPrefix(trimmed, "@"):
+		return "'" + value
+	default:
+		return value
+	}
 }
 
 // Num форматирует необязательное число: «—» при отсутствии данных.

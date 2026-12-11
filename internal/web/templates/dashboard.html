@@ -79,6 +79,52 @@
   {{end}}
 </section>
 
+{{with .DeliveryMetrics}}
+<section class="block" id="delivery">
+  <div class="block-head">
+    <h2 class="display-s">Метрики поставки</h2>
+    <a class="btn btn-outline" href="/projects/{{$p.ID}}/delivery">Журнал поставки</a>
+  </div>
+  <div class="table-wrap">
+    <table class="t">
+      <thead><tr><th>Метрика</th><th class="n">Значение</th><th class="n">Прошлый период</th><th>Как считается</th></tr></thead>
+      <tbody>{{range .}}<tr><td>{{.Title}}</td><td class="n"><b>{{value .Unit .Current}}</b></td>
+        <td class="n">{{value .Unit .Previous}}</td><td class="small faint">{{.Description}}</td></tr>{{end}}</tbody>
+    </table>
+  </div>
+  {{$coverage := $d.Snapshot.Delivery}}
+  {{with $coverage.TrackedFrom}}<p class="note">Недельный темп считается с {{date .}}, когда начался полный учёт приёмки.</p>{{end}}
+  <p class="note">
+    Начало работы известно для {{$coverage.StartedCount}} из {{$coverage.AcceptedCount}} принятых задач.
+    Трудозатраты подтверждены для {{$coverage.VerifiedEffort}}.
+    Запросов, готовых к ревью: {{$coverage.ReviewsReady}}.
+    Изменений с полным окном наблюдения: {{$coverage.MatureChanges}}, из них с регрессией или откатом: {{$coverage.Regressions}}.
+    Окно ещё открыто у {{$coverage.PendingChanges}} изменений.
+  </p>
+  <details>
+    <summary>Принятые задачи по неделям, типам и размерам</summary>
+    <p class="note">В обоих периодах используется текущий состав среза ({{len $d.DeliveryRoster}}): {{range $i, $name := $d.DeliveryRoster}}{{if $i}}, {{end}}{{$name}}{{else}}участники не указаны{{end}}.</p>
+    <div class="row-2">
+      <div class="table-wrap">
+        <table class="t">
+          <thead><tr><th>Неделя с понедельника (UTC)</th><th class="n">Принято</th></tr></thead>
+          <tbody>{{range $d.Snapshot.Weekly}}<tr><td>{{date .WeekStart}}</td><td class="n">{{num .AcceptedTasks}}</td></tr>{{end}}</tbody>
+        </table>
+      </div>
+      <div class="table-wrap">
+        <table class="t">
+          <thead><tr><th>Тип</th><th>Размер</th><th class="n">Принято</th><th>Период</th></tr></thead>
+          <tbody>
+            {{range $coverage.TaskMix}}<tr><td>{{or .Type "—"}}</td><td>{{or .Size "—"}}</td><td class="n">{{.Count}}</td><td>Текущий</td></tr>{{end}}
+            {{range $d.PreviousDelivery.TaskMix}}<tr><td>{{or .Type "—"}}</td><td>{{or .Size "—"}}</td><td class="n">{{.Count}}</td><td>Предыдущий</td></tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+</section>
+{{end}}
+
 {{with $d.Recommendations}}
 <section class="split">
   <div class="split-side">

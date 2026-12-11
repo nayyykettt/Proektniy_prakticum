@@ -80,6 +80,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	page("POST /projects", h.createProject)
 	page("GET /projects/{id}", h.dashboard)
 	page("GET /projects/{id}/board", h.board)
+	page("GET /projects/{id}/delivery", h.delivery)
+	page("POST /projects/{id}/delivery", h.updateDelivery)
 	page("POST /projects/{id}/board", h.updateBoard)
 	page("POST /projects/{id}/scoring", h.saveScoring)
 	page("POST /projects/{id}/sync", h.sync)
@@ -451,27 +453,28 @@ type MetricRow struct {
 
 type dashboardView struct {
 	Base
-	Filter       Filter
-	Teams        []domain.Team
-	Data         *report.Data
-	KPIs         []KPI
-	Quality      *analysis.QualityScore
-	Metrics      []MetricRow
-	Heatmap      []HeatRow
-	Charts       ChartData
-	Points       map[int64]int
-	Events       []zerocracy.Event
-	AuthorNames  map[int64]string
-	Running      bool
-	AuthorView   bool
-	AuthorID     int64
-	LastCommitAt *time.Time
-	DataURL      string
-	ShareURL     string
-	ShareToken   string
-	WorkStart    int // рамка рабочего дня на тепловой карте
-	WorkEnd      int
-	Scoring      *scoringForm
+	Filter          Filter
+	Teams           []domain.Team
+	Data            *report.Data
+	KPIs            []KPI
+	Quality         *analysis.QualityScore
+	Metrics         []MetricRow
+	DeliveryMetrics []MetricRow
+	Heatmap         []HeatRow
+	Charts          ChartData
+	Points          map[int64]int
+	Events          []zerocracy.Event
+	AuthorNames     map[int64]string
+	Running         bool
+	AuthorView      bool
+	AuthorID        int64
+	LastCommitAt    *time.Time
+	DataURL         string
+	ShareURL        string
+	ShareToken      string
+	WorkStart       int // рамка рабочего дня на тепловой карте
+	WorkEnd         int
+	Scoring         *scoringForm
 }
 
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -622,7 +625,15 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 		v.Title = strings.TrimPrefix(d.Scope, "Разработчик: ") + " — " + p.Name
 	}
 	v.KPIs = kpis(d, authorID != 0)
-	v.Metrics = metricRows(d.Trends)
+	for _, row := range metricRows(d.Trends) {
+		if row.Group == metrics.DeliveryGroup {
+			if !shared {
+				v.DeliveryMetrics = append(v.DeliveryMetrics, row)
+			}
+		} else {
+			v.Metrics = append(v.Metrics, row)
+		}
+	}
 	v.Heatmap = heatmap(d.Snapshot.Heatmap)
 	for _, s := range d.Contribution.Scores {
 		v.Points[s.AuthorID] = s.Points

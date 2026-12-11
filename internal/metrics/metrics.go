@@ -39,6 +39,7 @@ func DefaultOptions() Options {
 
 // Summary — агрегированные метрики. nil означает «нет данных для расчёта».
 type Summary struct {
+	DeliverySummary
 	Commits             int      `json:"commits"`
 	MergeCommits        int      `json:"merge_commits"`
 	ActiveAuthors       int      `json:"active_authors"`
@@ -94,6 +95,7 @@ type AuthorStats struct {
 
 // WeekPoint — значения за неделю (понедельник, UTC).
 type WeekPoint struct {
+	AcceptedTasks *float64  `json:"accepted_tasks"`
 	WeekStart     time.Time `json:"week_start"`
 	Commits       int       `json:"commits"`
 	Additions     int       `json:"additions"`
@@ -122,14 +124,15 @@ type OwnerShare struct {
 
 // Snapshot — полный набор метрик за период.
 type Snapshot struct {
-	Period          domain.Period `json:"period"`
-	Summary         Summary       `json:"summary"`
-	Authors         []AuthorStats `json:"authors"`
-	Weekly          []WeekPoint   `json:"weekly"`
-	Heatmap         [7][24]int    `json:"heatmap"` // [понедельник..воскресенье][час]
-	Hotspots        []Hotspot     `json:"hotspots"`
-	Ownership       []OwnerShare  `json:"ownership"`
-	HasProviderData bool          `json:"has_provider_data"`
+	Delivery        DeliveryCoverage `json:"delivery"`
+	Period          domain.Period    `json:"period"`
+	Summary         Summary          `json:"summary"`
+	Authors         []AuthorStats    `json:"authors"`
+	Weekly          []WeekPoint      `json:"weekly"`
+	Heatmap         [7][24]int       `json:"heatmap"` // [понедельник..воскресенье][час]
+	Hotspots        []Hotspot        `json:"hotspots"`
+	Ownership       []OwnerShare     `json:"ownership"`
+	HasProviderData bool             `json:"has_provider_data"`
 }
 
 // Filter ограничивает расчёт набором авторов (команда). nil — все авторы.
@@ -154,6 +157,7 @@ func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapsho
 	computeProvider(ds, p, f, opt, &s, get)
 	owned := computeOwnership(ds, p, f, opt, &s)
 	s.Weekly = weekly(ds, p, f)
+	computeDelivery(ds, p, f, &s)
 	for _, award := range ds.BoardAwards {
 		if _, ok := ds.Authors[award.AuthorID]; ok && p.Contains(award.ClosedAt) && f.has(award.AuthorID) {
 			get(award.AuthorID)
