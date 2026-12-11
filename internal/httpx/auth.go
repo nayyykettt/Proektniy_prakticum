@@ -53,8 +53,9 @@ type Auth struct {
 	APIToken     string
 	SecureCookie bool
 
-	mu       sync.Mutex
-	attempts map[string]*attempt
+	mu        sync.Mutex
+	attempts  map[string]*attempt
+	lastPrune time.Time
 }
 
 type attempt struct {
@@ -120,9 +121,15 @@ func (a *Auth) Web(next http.Handler) http.Handler {
 			http.Redirect(w, r, "/login?next="+safeNext(r.URL.RequestURI()), http.StatusSeeOther)
 			return
 		}
-		if r.Method == http.MethodPost && !a.Box.CheckCSRF(id.session, r.PostFormValue("csrf")) {
-			http.Error(w, "Недействительный CSRF-токен. Обновите страницу и повторите.", http.StatusForbidden)
-			return
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil {
+				WriteFormError(w, err)
+				return
+			}
+			if !a.Box.CheckCSRF(id.session, r.PostForm.Get("csrf")) {
+				http.Error(w, "Недействительный CSRF-токен. Обновите страницу и повторите.", http.StatusForbidden)
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, id)))
 	})
@@ -238,9 +245,21 @@ func (a *Auth) allow(ip string) bool {
 	if a.attempts == nil {
 		a.attempts = map[string]*attempt{}
 	}
+	now := time.Now()
+	if now.Sub(a.lastPrune) >= time.Minute {
+		for key, saved := range a.attempts {
+			if now.Sub(saved.since) >= 15*time.Minute {
+				delete(a.attempts, key)
+			}
+		}
+		a.lastPrune = now
+	}
 	at := a.attempts[ip]
-	if at == nil || time.Since(at.since) > 15*time.Minute {
-		at = &attempt{since: time.Now()}
+	if at == nil && len(a.attempts) >= 10_000 {
+		return false
+	}
+	if at == nil || now.Sub(at.since) >= 15*time.Minute {
+		at = &attempt{since: now}
 		a.attempts[ip] = at
 	}
 	at.count++
@@ -265,6 +284,16 @@ func clientIP(r *http.Request) string {
 		}
 	}
 	return host
+}
+
+// WriteFormError reports malformed or oversized form submissions.
+func WriteFormError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "слишком большой запрос", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "некорректные данные формы", http.StatusBadRequest)
 }
 
 // safeNext допускает только локальные пути для редиректа после входа (защита от open redirect).

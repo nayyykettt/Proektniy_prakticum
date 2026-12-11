@@ -98,7 +98,8 @@ func serve(ctx context.Context, a *app.App) error {
 	srv := &http.Server{
 		Addr: a.Cfg.Addr, Handler: handler,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
-		WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute,
+		MaxHeaderBytes: 64 << 10,
+		WriteTimeout:   2 * time.Minute, IdleTimeout: 2 * time.Minute,
 	}
 	go scheduler.Run(ctx, a, time.Minute)
 

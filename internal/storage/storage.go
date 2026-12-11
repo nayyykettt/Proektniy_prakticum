@@ -7,6 +7,8 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"net/url"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,8 +27,18 @@ type Store struct {
 
 // Open открывает (или создаёт) базу и применяет миграции.
 func Open(ctx context.Context, path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)"
-	db, err := sql.Open("sqlite", dsn)
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	dbPath := filepath.ToSlash(absPath)
+	if !strings.HasPrefix(dbPath, "/") {
+		dbPath = "/" + dbPath
+	}
+	uri := url.URL{Scheme: "file", Path: dbPath, RawQuery: url.Values{
+		"_pragma": {"foreign_keys(1)", "trusted_schema(0)", "journal_mode(WAL)", "busy_timeout(10000)", "synchronous(NORMAL)"},
+	}.Encode()}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err
 	}

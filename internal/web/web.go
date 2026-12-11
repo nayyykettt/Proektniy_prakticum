@@ -266,6 +266,10 @@ func (h *Handler) loginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		httpx.WriteFormError(w, err)
+		return
+	}
 	login := strings.TrimSpace(r.PostFormValue("login"))
 	_, err := h.Auth.Login(w, r, login, r.PostFormValue("password"))
 	switch {
@@ -290,6 +294,10 @@ func (h *Handler) registerPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		httpx.WriteFormError(w, err)
+		return
+	}
 	login := strings.TrimSpace(r.PostFormValue("login"))
 	u, err := h.Auth.Register(w, r, login, r.PostFormValue("password"), r.PostFormValue("password_confirm"))
 	if err != nil {

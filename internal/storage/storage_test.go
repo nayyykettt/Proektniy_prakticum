@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -190,5 +191,34 @@ func TestTeamsAndReports(t *testing.T) {
 	full, err := s.GetReport(ctx, r.ID)
 	if err != nil || string(full.Payload) != `{}` {
 		t.Fatalf("report %+v %v", full, err)
+	}
+}
+
+func TestSQLiteLiteralPathAndProjectName(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "team#& metrics.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var foreignKeys, trustedSchema int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+		t.Fatalf("foreign_keys=%d, err=%v", foreignKeys, err)
+	}
+	if err := s.db.QueryRowContext(ctx, "PRAGMA trusted_schema").Scan(&trustedSchema); err != nil || trustedSchema != 0 {
+		t.Fatalf("trusted_schema=%d, err=%v", trustedSchema, err)
+	}
+	const name = "O'Connor — SELECT; team"
+	project := domain.Project{Name: name, RepoURL: "https://git.example.test/team"}
+	if err := s.CreateProject(ctx, &project); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, project.ID)
+	if err != nil || got.Name != name {
+		t.Fatalf("project name=%q, err=%v", got.Name, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+		t.Fatalf("SQLite did not use the literal filename: %v", err)
 	}
 }

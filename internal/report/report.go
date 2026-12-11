@@ -14,6 +14,7 @@ import (
 	"strings"
 	texttpl "text/template"
 	"time"
+	"unicode"
 
 	"teampulse/internal/analysis"
 	"teampulse/internal/domain"
@@ -120,12 +121,12 @@ func renderCSV(w io.Writer, d *Data) error {
 	cw := csv.NewWriter(w)
 	cw.Comma = ';'
 	rows := [][]string{
-		{"Отчёт TeamPulse", d.Project.Name, d.Scope, d.Period.From.Format("2006-01-02"), d.Period.To.Add(-time.Second).Format("2006-01-02")},
+		{"Отчёт TeamPulse", csvText(d.Project.Name), csvText(d.Scope), d.Period.From.Format("2006-01-02"), d.Period.To.Add(-time.Second).Format("2006-01-02")},
 		{},
 		{"Метрика", "Значение", "Ед.", "Прошлый период", "Изменение, %", "Оценка"},
 	}
 	for _, t := range d.Trends {
-		rows = append(rows, []string{t.Title, Num(t.Current), t.Unit, Num(t.Previous), Num(t.DeltaPct), VerdictText(t.Verdict)})
+		rows = append(rows, []string{csvText(t.Title), Num(t.Current), csvText(t.Unit), Num(t.Previous), Num(t.DeltaPct), VerdictText(t.Verdict)})
 	}
 	rows = append(rows, []string{}, []string{"Тип задачи", "Размер", "Принято", "Период"})
 	for _, mix := range d.Snapshot.Delivery.TaskMix {
@@ -143,7 +144,7 @@ func renderCSV(w io.Writer, d *Data) error {
 		points[s.AuthorID] = s.Points
 	}
 	for _, a := range d.Snapshot.Authors {
-		rows = append(rows, []string{a.Name, itoa(a.Commits), itoa(a.ActiveDays), itoa(a.Additions), itoa(a.Deletions),
+		rows = append(rows, []string{csvText(a.Name), itoa(a.Commits), itoa(a.ActiveDays), itoa(a.Additions), itoa(a.Deletions),
 			Num(a.MedianCommitSize), Num(a.TestRatio), Num(a.MessageQuality), itoa(a.MRMerged), Num(a.MRLeadTimeMedianH),
 			itoa(a.ReviewsGiven), itoa(a.IssuesClosed), itoa(a.FilesOwned), itoa(points[a.AuthorID])})
 	}
@@ -153,7 +154,7 @@ func renderCSV(w io.Writer, d *Data) error {
 	}
 	rows = append(rows, []string{}, []string{"Важность", "Вывод", "Рекомендация"})
 	for _, r := range d.Recommendations {
-		rows = append(rows, []string{SeverityText(r.Severity), r.Title, r.Advice})
+		rows = append(rows, []string{SeverityText(r.Severity), csvText(r.Title), csvText(r.Advice)})
 	}
 	if err := cw.WriteAll(rows); err != nil {
 		return err
@@ -163,9 +164,12 @@ func renderCSV(w io.Writer, d *Data) error {
 }
 
 func csvText(value string) string {
-	switch trimmed := strings.TrimLeft(value, " \t\r\n"); {
+	switch trimmed := strings.TrimLeftFunc(value, unicode.IsSpace); {
 	case strings.HasPrefix(trimmed, "="), strings.HasPrefix(trimmed, "+"),
-		strings.HasPrefix(trimmed, "-"), strings.HasPrefix(trimmed, "@"):
+		strings.HasPrefix(trimmed, "-"), strings.HasPrefix(trimmed, "@"),
+		strings.HasPrefix(trimmed, "＝"), strings.HasPrefix(trimmed, "＋"),
+		strings.HasPrefix(trimmed, "－"), strings.HasPrefix(trimmed, "＠"),
+		strings.HasPrefix(value, "\t"), strings.HasPrefix(value, "\r"), strings.HasPrefix(value, "\n"):
 		return "'" + value
 	default:
 		return value
