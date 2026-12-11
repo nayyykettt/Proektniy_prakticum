@@ -230,7 +230,7 @@
       <table>
         <thead><tr><th scope="col">Метрика</th><th scope="col" class="n">Значение</th><th scope="col" class="n">Прошлый период</th><th scope="col" class="n">Изменение</th><th scope="col">Оценка</th></tr></thead>
         <tbody>
-          {{range .Trends}}{{if .Current}}
+          {{range .Trends}}{{if or .Current (deliveryMetric .Key)}}
           <tr><th scope="row">{{.Title}}</th><td class="n metric-value">{{num .Current}}{{with .Unit}} {{.}}{{end}}</td>
             <td class="n">{{num .Previous}}{{if and .Previous .Unit}} {{.Unit}}{{end}}</td>
             <td class="n {{.Verdict}}-text">{{if .DeltaPct}}{{delta .DeltaPct}}{{else}}—{{end}}</td>
@@ -241,6 +241,27 @@
     </div>
   </section>
 
+  {{if or .Snapshot.Delivery.TaskMix .PreviousDelivery.TaskMix}}
+  <section class="panel" aria-labelledby="accepted">
+    <div class="section-head">
+      <h2 id="accepted">Принятые задачи</h2>
+      {{with $.DeliveryRoster}}<p class="muted">Текущий состав среза для обоих периодов — {{range $i, $name := .}}{{if $i}}, {{end}}{{$name}}{{end}}.</p>{{end}}
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Неделя с понедельника (UTC)</th><th class="n">Принято</th></tr></thead>
+        <tbody>{{range $.Snapshot.Weekly}}<tr><td>{{date .WeekStart}}</td><td class="n">{{num .AcceptedTasks}}</td></tr>{{end}}</tbody>
+      </table>
+      <table>
+        <thead><tr><th>Тип</th><th>Размер</th><th class="n">Принято</th><th>Период</th></tr></thead>
+        <tbody>
+          {{range $.Snapshot.Delivery.TaskMix}}<tr><td>{{or .Type "—"}}</td><td>{{or .Size "—"}}</td><td class="n">{{.Count}}</td><td>Текущий</td></tr>{{end}}
+          {{range $.PreviousDelivery.TaskMix}}<tr><td>{{or .Type "—"}}</td><td>{{or .Size "—"}}</td><td class="n">{{.Count}}</td><td>Предыдущий</td></tr>{{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {{end}}
   <section class="panel" aria-labelledby="authors">
     <div class="section-head"><h2 id="authors">Вклад разработчиков</h2></div>
     {{with .Snapshot.Authors}}

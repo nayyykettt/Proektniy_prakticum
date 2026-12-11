@@ -176,7 +176,80 @@ func TestBoardTaskAward(t *testing.T) {
 	}
 	b := load()
 	invalid := domain.BoardAward{CardID: 99, AuthorID: foreign[0].AuthorID, Points: 4, ClosedAt: time.Now()}
-	if err := e.app.Store.SaveBoard(ctx, projectID, b, &invalid); !errors.Is(err, domain.ErrInvalid) || load().Revision != b.Revision {
+	if err := e.app.Store.SaveBoard(ctx, projectID, b, &invalid, nil); !errors.Is(err, domain.ErrInvalid) || load().Revision != b.Revision {
 		t.Fatalf("начисление вне проекта должно откатить сохранение доски: %v", err)
+	}
+}
+
+func TestDeliveryJournal(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "delivery-owner", "delivery-password")
+	u, _, err := e.app.Store.UserByLogin(ctx, "delivery-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "Поставка", RepoURL: e.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	people := []domain.Commit{
+		{SHA: "worker", AuthorName: "Исполнитель", AuthorEmail: "worker@example.test", AuthoredAt: now.Add(-time.Hour)},
+		{SHA: "reviewer", AuthorName: "Ревьюер", AuthorEmail: "reviewer@example.test", AuthoredAt: now.Add(-time.Hour)},
+	}
+	if err := e.app.Store.SaveCommits(ctx, p.ID, people); err != nil {
+		t.Fatal(err)
+	}
+	dashboard := fmt.Sprintf("/projects/%d", p.ID)
+	board, journal := dashboard+"/board", dashboard+"/delivery"
+	post := func(path string, form url.Values) {
+		t.Helper()
+		resp, body := owner.post(path, form)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", path, form.Get("action"), resp.StatusCode, body)
+		}
+	}
+	boardPost := func(form url.Values) {
+		t.Helper()
+		b, err := e.app.Store.LoadBoard(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form.Set("revision", fmt.Sprint(b.Revision))
+		post(board, form)
+	}
+	workerID, reviewerID := fmt.Sprint(people[0].AuthorID), fmt.Sprint(people[1].AuthorID)
+	boardPost(url.Values{"action": {"card-add"}, "title": {"Доставка"}, "column": {"1"}})
+	boardPost(url.Values{"action": {"card-move"}, "card": {"4"}, "column": {"2"}})
+	boardPost(url.Values{"action": {"card-close"}, "card": {"4"}, "column": {"3"},
+		"title": {"Доставка"}, "author": {workerID}, "type": {"Функция"}, "size": {"M"}})
+	boardPost(url.Values{"action": {"card-delete"}, "card": {"4"}})
+
+	date := func(offset time.Duration) string { return now.Add(offset).Format("2006-01-02T15:04:05") }
+	post(journal+"?task=4", url.Values{"action": {"work-add"}, "author": {workerID}, "started": {date(-2 * time.Hour)}, "ended": {date(-time.Hour)}})
+	post(journal+"?task=4", url.Values{"action": {"work-verify"}})
+	post(journal, url.Values{"action": {"review"}, "ref": {"project!42"}, "author": {workerID}, "reviewer": {reviewerID},
+		"ready": {date(-48 * time.Hour)}, "reviewed": {date(-47 * time.Hour)}})
+	post(journal, url.Values{"action": {"release"}, "ref": {"v1"}, "author": {workerID},
+		"released": {date(-20 * 24 * time.Hour)}, "incident": {date(-18 * 24 * time.Hour)}, "kind": {"regression"}})
+
+	d, err := e.app.Analyze(ctx, p.ID, app.DefaultPeriod(30, now), app.Scope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if coverage := d.Snapshot.Delivery; coverage.AcceptedCount != 1 || coverage.StartedCount != 1 || coverage.VerifiedEffort != 1 {
+		t.Fatalf("delivery coverage: %+v", coverage)
+	}
+	for key, want := range map[string]float64{"person_hours_per_task": 1, "human_review_median_h": 1, "regression_14_share": 100} {
+		if got, ok := d.Snapshot.Summary.Value(key); !ok || got != want {
+			t.Errorf("%s = %v (%v), want %v", key, got, ok, want)
+		}
+	}
+	for path, label := range map[string]string{dashboard: "Метрики поставки", journal + "?review=project%2142": "project!42"} {
+		resp, body := owner.get(path)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, label) {
+			t.Errorf("%s: %d, missing %q", path, resp.StatusCode, label)
+		}
 	}
 }

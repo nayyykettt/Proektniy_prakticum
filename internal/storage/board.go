@@ -30,7 +30,7 @@ func (s *Store) LoadBoard(ctx context.Context, projectID int64) (domain.Board, e
 	return b, nil
 }
 
-func (s *Store) SaveBoard(ctx context.Context, projectID int64, b domain.Board, award *domain.BoardAward) error {
+func (s *Store) SaveBoard(ctx context.Context, projectID int64, b domain.Board, award *domain.BoardAward, accepted *domain.AcceptedTask) error {
 	payload, err := json.Marshal(b)
 	if err != nil {
 		return err
@@ -46,6 +46,16 @@ func (s *Store) SaveBoard(ctx context.Context, projectID int64, b domain.Board, 
 				return fmt.Errorf("%w: доска уже изменилась. Повторите действие.", domain.ErrConflict)
 			}
 			return err
+		}
+		if accepted != nil {
+			_, err := tx.ExecContext(ctx, `INSERT INTO accepted_tasks
+				(project_id, card_id, author_id, title, task_type, task_size, started_at, accepted_at)
+				VALUES (?, ?, (SELECT id FROM authors WHERE project_id=? AND id=?), ?, ?, ?, ?, ?)`,
+				projectID, accepted.CardID, projectID, accepted.AuthorID, accepted.Title, accepted.Type,
+				accepted.Size, unixPtr(accepted.StartedAt), unix(accepted.AcceptedAt))
+			if err != nil {
+				return err
+			}
 		}
 		if award == nil {
 			return nil

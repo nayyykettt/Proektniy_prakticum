@@ -21,6 +21,13 @@ type Definition struct {
 
 // Definitions — все ключевые метрики. Порядок = порядок вывода на дашборде.
 var Definitions = []Definition{
+	{"accepted_per_team_week", "Принятые задачи за командо-неделю", "за нед.", Neutral, "Принятые карточки на 7 календарных дней фактического наблюдения в выбранном периоде. В недельной таблице каждая карточка учитывается один раз по дате приёмки. Сравнивайте с учётом типа, размера и состава команды.", DeliveryGroup},
+	{"acceptance_median_h", "Время от начала работы до приёмки (медиана)", "ч", Neutral, "Календарные часы от первого перевода задачи в работу или отметки начала до приёмки. Задачи без отметки начала исключаются.", DeliveryGroup},
+	{"acceptance_p85_h", "Время от начала работы до приёмки (p85)", "ч", Neutral, "85-й перцентиль календарных часов от первого начала работы до приёмки.", DeliveryGroup},
+	{"human_review_median_h", "Ожидание человеческого ревью (медиана)", "ч", Neutral, "От готовности PR/MR до первого зафиксированного ответа другого человека по существу. Запросы группируются по дате готовности.", DeliveryGroup},
+	{"reviews_unanswered", "Запросы ревью без ответа", "", Neutral, "Число PR/MR из выборки, у которых на момент расчёта ещё нет зафиксированного человеческого ответа по существу.", DeliveryGroup},
+	{"person_hours_per_task", "Человеко-часы на принятую задачу", "чел.-ч", Neutral, "Среднее по принятым задачам с подтверждённым журналом. Для каждой задачи суммируются фактические часы всех участников на разработку, ревью и исправления. Пересечения интервалов одного участника учитываются один раз.", DeliveryGroup},
+	{"regression_14_share", "Регрессии в первые 14 дней", "%", Neutral, "Доля зарегистрированных выпущенных изменений с подтверждённой регрессией или откатом в течение 14 дней. Учитываются выпуски с завершённым окном наблюдения.", DeliveryGroup},
 	{"commits", "Коммиты", "", Neutral, "Число коммитов за период без merge-коммитов. Контекстная метрика — не мера продуктивности сама по себе.", "Поток"},
 	{"active_days", "Активные человеко-дни", "", Neutral, "Сумма по разработчикам числа дней, в которые был хотя бы один коммит (по часовому поясу автора).", "Поток"},
 	{"commits_per_active_day", "Коммитов на активный день", "", Neutral, "Коммиты / активные человеко-дни. Показывает ритм работы мелкими шагами.", "Поток"},
@@ -65,6 +72,10 @@ func (s Summary) Value(key string) (float64, bool) {
 		return float64(v), true
 	}
 	ptrs := map[string]*float64{
+		"accepted_per_team_week": s.AcceptedPerTeamWeek, "acceptance_median_h": s.AcceptanceMedianH,
+		"acceptance_p85_h": s.AcceptanceP85H, "human_review_median_h": s.HumanReviewMedianH,
+		"reviews_unanswered": s.ReviewsUnanswered, "person_hours_per_task": s.PersonHoursPerTask,
+		"regression_14_share":    s.Regression14Share,
 		"commits_per_active_day": s.CommitsPerActiveDay, "mr_lead_time_median_h": s.MRLeadTimeMedianH,
 		"mr_lead_time_p85_h": s.MRLeadTimeP85H, "first_review_median_h": s.FirstReviewMedianH,
 		"issue_cycle_median_h": s.IssueCycleMedianH, "median_commit_size": s.MedianCommitSize,

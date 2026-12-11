@@ -6,9 +6,22 @@
 
 | Метрика | Значение | Прошлый период | Изменение | Оценка |
 |---|---:|---:|---:|---|
-{{range .Trends}}{{if .Current}}| {{.Title}} | {{num .Current}} {{.Unit}} | {{num .Previous}} | {{delta .DeltaPct}} | {{verdict .Verdict}} |
+{{range .Trends}}{{if or .Current (deliveryMetric .Key)}}| {{.Title}} | {{num .Current}} {{.Unit}} | {{num .Previous}} | {{delta .DeltaPct}} | {{verdict .Verdict}} |
 {{end}}{{end}}
-{{with .Recommendations}}
+{{if or .Snapshot.Delivery.TaskMix .PreviousDelivery.TaskMix}}
+## Принятые задачи
+{{with $.DeliveryRoster}}
+Текущий состав среза для обоих периодов — {{range $i, $name := .}}{{if $i}}, {{end}}{{mdCell $name}}{{end}}.
+{{end}}
+| Неделя с понедельника (UTC) | Принято |
+|---|---:|
+{{range $.Snapshot.Weekly}}| {{date .WeekStart}} | {{num .AcceptedTasks}} |
+{{end}}
+| Тип | Размер | Принято | Период |
+|---|---|---:|---|
+{{range $.Snapshot.Delivery.TaskMix}}| {{mdCell (or .Type "—")}} | {{mdCell (or .Size "—")}} | {{.Count}} | Текущий |
+{{end}}{{range $.PreviousDelivery.TaskMix}}| {{mdCell (or .Type "—")}} | {{mdCell (or .Size "—")}} | {{.Count}} | Предыдущий |
+{{end}}{{end}}{{with .Recommendations}}
 ## Выводы и рекомендации
 {{range .}}
 - **{{severity .Severity}}: {{.Title}}.** {{.Advice}}{{end}}

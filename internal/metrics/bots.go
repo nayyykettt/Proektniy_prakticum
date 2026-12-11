@@ -31,7 +31,8 @@ func WithoutBots(ds *domain.Dataset) *domain.Dataset {
 	if len(bots) == 0 {
 		return ds
 	}
-	out := &domain.Dataset{Authors: ds.Authors, Issues: ds.Issues, BoardAwards: ds.BoardAwards}
+	out := *ds
+	out.Commits, out.MergeRequests = nil, nil
 	for _, c := range ds.Commits {
 		if !bots[c.AuthorID] {
 			out.Commits = append(out.Commits, c)
@@ -50,5 +51,5 @@ func WithoutBots(ds *domain.Dataset) *domain.Dataset {
 		mr.Reviews = reviews
 		out.MergeRequests = append(out.MergeRequests, mr)
 	}
-	return out
+	return &out
 }
