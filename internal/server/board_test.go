@@ -253,3 +253,62 @@ func TestDeliveryJournal(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkedIssueOnlyScoredOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "links-owner", "owner-password")
+	u, _, err := e.app.Store.UserByLogin(ctx, "links-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "linked", RepoURL: e.repo, Provider: domain.ProviderT1Code, ProviderURL: "http://127.0.0.1:1", ProviderProjectID: "42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := e.app.Store.SaveIssues(ctx, p.ID, []domain.Issue{{IID: 42, Title: "Задача Т1", State: "closed", AssigneeLogin: "alex", CreatedAt: now.Add(-time.Hour), ClosedAt: &now}, {IID: 43, Title: "Другая задача"}}); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/projects/%d/board", p.ID)
+	post := func(code int, form url.Values) string {
+		t.Helper()
+		board, err := e.app.Store.LoadBoard(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		form.Set("revision", fmt.Sprint(board.Revision))
+		resp, body := owner.post(path, form)
+		if resp.StatusCode != code {
+			t.Fatalf("%s: %d", form.Get("action"), resp.StatusCode)
+		}
+		return body
+	}
+	link := url.Values{"action": {"issue-link"}, "issue": {"42"}}
+	body := post(200, link)
+	if !strings.Contains(body, "Т1 Код #42 · закрыта") || !strings.Contains(body, "Задача Т1") {
+		t.Fatal("задача не появилась на доске")
+	}
+	post(400, link)
+	post(400, url.Values{"action": {"issue-link"}, "issue": {"99"}})
+	authors, err := e.app.Store.ListAuthors(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post(200, url.Values{"action": {"card-close"}, "card": {"4"}, "author": {fmt.Sprint(authors[0].ID)}, "column": {"3"}, "title": {"Принято"}, "points": {"80"}})
+	post(200, url.Values{"action": {"card-delete"}, "card": {"4"}})
+	post(400, link)
+	post(200, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Вручную"}, "points": {"25"}})
+	post(200, url.Values{"action": {"issue-link"}, "issue": {"43"}, "card": {"5"}})
+	board, err := e.app.Store.LoadBoard(ctx, p.ID)
+	if err != nil || board.Columns[0].Cards[0].Points != 0 || board.Columns[0].Cards[0].IssueIID != 43 {
+		t.Fatalf("связь существующей карточки: %+v %v", board, err)
+	}
+	d, err := e.app.Analyze(ctx, p.ID, app.DefaultPeriod(7, now), app.Scope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Contribution.Total != 5 || len(d.Contribution.Events) != 1 || d.Snapshot.Delivery.AcceptedCount != 1 {
+		t.Fatalf("двойной учёт: %+v, %+v", d.Contribution, d.Snapshot.Delivery)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ func open(ctx context.Context, src, dir, token string) (*git.Repository, error) 
 		auth = &githttp.BasicAuth{Username: "oauth2", Password: token}
 	}
 	if repo, err := git.PlainOpen(dir); err == nil {
-		err = repo.FetchContext(ctx, &git.FetchOptions{Auth: auth, Force: true, Tags: git.NoTags})
+		err = repo.FetchContext(ctx, &git.FetchOptions{Auth: auth, Force: true, Prune: true, Tags: git.NoTags})
 		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 			return nil, describe(err)
 		}
@@ -78,6 +79,15 @@ func describe(err error) error {
 
 // ResolveBranch находит коммит-вершину ветки. Пустое имя — ветка по умолчанию.
 func ResolveBranch(repo *git.Repository, branch string) (plumbing.Hash, error) {
+	return resolveBranch(repo, branch, false)
+}
+
+// ResolveRemoteBranch читает обновлённую fetch ссылку управляемого клона.
+func ResolveRemoteBranch(repo *git.Repository, branch string) (plumbing.Hash, error) {
+	return resolveBranch(repo, branch, true)
+}
+
+func resolveBranch(repo *git.Repository, branch string, remote bool) (plumbing.Hash, error) {
 	if branch == "" {
 		head, err := repo.Head()
 		if err != nil {
@@ -91,24 +101,23 @@ func ResolveBranch(repo *git.Repository, branch string) (plumbing.Hash, error) {
 		}
 		branch = head.Name().Short()
 	}
-	// В bare-клоне свежие данные после fetch лежат в refs/remotes/origin/*.
-	for _, name := range []plumbing.ReferenceName{
-		plumbing.NewRemoteReferenceName("origin", branch),
-		plumbing.NewBranchReferenceName(branch),
-	} {
-		if ref, err := repo.Reference(name, true); err == nil {
-			return ref.Hash(), nil
-		}
+	name := plumbing.NewBranchReferenceName(branch)
+	if remote {
+		name = plumbing.NewRemoteReferenceName("origin", branch)
+	}
+	if ref, err := repo.Reference(name, true); err == nil {
+		return ref.Hash(), nil
 	}
 	return plumbing.ZeroHash, fmt.Errorf("ветка %q не найдена", branch)
 }
 
 // Result — итог разбора истории.
 type Result struct {
-	Commits   []domain.Commit
-	HeadSHA   string
-	Truncated bool // достигнут лимит MaxCommits, остальная история догрузится при следующих синхронизациях
-	Skipped   int  // коммиты с некорректными датами
+	Commits     []domain.Commit
+	HeadSHA     string
+	Unreachable map[string]bool // ранее импортированные SHA вне истории текущей ветки
+	Truncated   bool            // достигнут лимит MaxCommits, остальная история догрузится при следующих синхронизациях
+	Skipped     int             // коммиты с некорректными датами
 }
 
 // ParseOptions — параметры разбора.
@@ -121,7 +130,7 @@ type ParseOptions struct {
 
 // Parse обходит историю от head и возвращает новые коммиты со статистикой файлов.
 func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt ParseOptions) (Result, error) {
-	res := Result{HeadSHA: head.String()}
+	res := Result{HeadSHA: head.String(), Unreachable: maps.Clone(opt.Known)}
 	if opt.Classifier == nil {
 		opt.Classifier = NewClassifier(nil)
 	}
@@ -139,11 +148,17 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 		}
 		sha := c.Hash.String()
 		if opt.Known[sha] {
+			delete(res.Unreachable, sha)
 			return nil
 		}
 		if opt.MaxCommits > 0 && len(res.Commits) >= opt.MaxCommits {
 			res.Truncated = true
-			return storer.ErrStop
+			// Лимит ограничивает расчёт diff. Для сверки истории всё ещё
+			// нужно найти старые SHA, в том числе за границей этой пачки.
+			if len(res.Unreachable) == 0 {
+				return storer.ErrStop
+			}
+			return nil
 		}
 		when, ok := validTime(c, opt.Now)
 		if !ok {

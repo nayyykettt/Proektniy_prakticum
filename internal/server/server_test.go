@@ -94,7 +94,7 @@ func TestAPIFlow(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"commits":5`) {
 		t.Fatalf("metrics: %d %s", resp.StatusCode, body)
 	}
-	for _, path := range []string{"trends", "recommendations", "contribution", "assignments", "authors", "teams", "reports"} {
+	for _, path := range []string{"trends", "recommendations", "contribution", "assignments", "authors", "teams", "reports", "board", "delivery"} {
 		if resp, body := e.api(t, "GET", fmt.Sprintf("/api/projects/%d/%s", p.ID, path), ""); resp.StatusCode != http.StatusOK {
 			t.Errorf("%s: %d %s", path, resp.StatusCode, body)
 		}

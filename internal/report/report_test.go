@@ -122,3 +122,22 @@ func TestCSVUserTextIsLiteral(t *testing.T) {
 	}
 	t.Fatal("escaped author name not found")
 }
+
+func TestQualitySnapshot(t *testing.T) {
+	d := sample()
+	d.Quality = analysis.AssessQuality(d.Snapshot.Summary)
+	d.Project.SyncStatus = domain.SyncPartial
+	d.Snapshot.Summary = metrics.Summary{}
+	for _, format := range []string{"html", "csv", "md", "json"} {
+		data, err := Bytes(d, format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "Коммиты до 500 строк") {
+			t.Errorf("%s: потеряна методика индекса", format)
+		}
+		if format != "json" && !strings.Contains(string(data), "Синхронизация неполная") {
+			t.Errorf("%s: нет предупреждения", format)
+		}
+	}
+}

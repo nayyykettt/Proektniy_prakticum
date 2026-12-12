@@ -160,11 +160,12 @@
 
   <section class="panel overview" aria-labelledby="overview">
     <div class="section-head"><h2 id="overview">Сводка за период</h2></div>
+    {{if eq .Project.SyncStatus "partial"}}<p>Синхронизация неполная. Часть истории или данных Т1 Код может отсутствовать.</p>{{end}}
     <dl class="stats">
       <div class="stat stat--quality">
-        <dt>Качество разработки</dt>
-        {{with quality $summary}}<dd>{{.Points}} <span class="stat-unit">из 100</span></dd>
-        {{else}}<dd><span class="stat-note">Нет данных для оценки</span></dd>{{end}}
+        <dt>Индекс качества</dt>
+        {{with .Quality}}<dd>{{.Points}} <span class="stat-unit">из {{.Maximum}}</span></dd>
+        {{else}}<dd><span class="stat-note">Нет сохранённой оценки</span></dd>{{end}}
       </div>
       <div class="stat"><dt>Коммиты</dt><dd>{{$summary.Commits}}</dd></div>
       <div class="stat"><dt>Активные авторы</dt><dd>{{$summary.ActiveAuthors}}</dd></div>
@@ -276,7 +277,7 @@
         {{end}}</tbody>
       </table>
     </div>
-    {{else}}<p class="empty">Нет активности разработчиков за выбранный период.</p>{{end}}
+    {{else}}<p class="empty">За период нет индивидуальной статистики.</p>{{end}}
   </section>
 
   {{with .Contribution.Scores}}
@@ -336,7 +337,8 @@
   {{end}}
 
   <footer class="footer"><p><b>Методика.</b> Из расчёта исключены merge-коммиты, vendor-, lock- и сгенерированные файлы.
-    Для длительностей используются медианы. Качество разработки — взвешенная оценка доступных метрик от 0 до 100.
+    Для длительностей используются медианы. {{with .Quality}}Индекс качества учитывает только доступные показатели. Сравнивайте одинаковые наборы.
+    {{range .Factors}}{{.Title}} — {{.Value}}% (до {{.Weight}} б.). {{end}}{{end}}
     Число строк приводится как контекст.
     Формулы метрик описаны в документации TeamPulse.</p></footer>
 </main>

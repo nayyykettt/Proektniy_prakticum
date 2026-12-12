@@ -49,10 +49,10 @@ func (s *Store) SaveBoard(ctx context.Context, projectID int64, b domain.Board, 
 		}
 		if accepted != nil {
 			_, err := tx.ExecContext(ctx, `INSERT INTO accepted_tasks
-				(project_id, card_id, author_id, title, task_type, task_size, started_at, accepted_at)
-				VALUES (?, ?, (SELECT id FROM authors WHERE project_id=? AND id=?), ?, ?, ?, ?, ?)`,
+				(project_id, card_id, author_id, title, task_type, task_size, started_at, accepted_at, issue_iid)
+				VALUES (?, ?, (SELECT id FROM authors WHERE project_id=? AND id=?), ?, ?, ?, ?, ?, nullif(?,0))`,
 				projectID, accepted.CardID, projectID, accepted.AuthorID, accepted.Title, accepted.Type,
-				accepted.Size, unixPtr(accepted.StartedAt), unix(accepted.AcceptedAt))
+				accepted.Size, unixPtr(accepted.StartedAt), unix(accepted.AcceptedAt), accepted.IssueIID)
 			if err != nil {
 				return err
 			}
@@ -97,4 +97,24 @@ func (s *Store) ListBoardAwards(ctx context.Context, projectID int64, to *time.T
 		awards = append(awards, award)
 	}
 	return awards, rows.Err()
+}
+
+// BoardIssues исключает принятые задачи, даже после удаления карточек.
+func (s *Store) BoardIssues(ctx context.Context, projectID int64) ([]domain.Issue, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT i.iid,i.title,i.state,coalesce(i.assignee_id,0)
+ FROM issues i LEFT JOIN accepted_tasks t ON t.project_id=i.project_id AND t.issue_iid=i.iid
+ WHERE i.project_id=? AND t.card_id IS NULL ORDER BY i.iid DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var issues []domain.Issue
+	for rows.Next() {
+		var issue domain.Issue
+		if err := rows.Scan(&issue.IID, &issue.Title, &issue.State, &issue.AssigneeID); err != nil {
+			return nil, err
+		}
+		issues = append(issues, issue)
+	}
+	return issues, rows.Err()
 }

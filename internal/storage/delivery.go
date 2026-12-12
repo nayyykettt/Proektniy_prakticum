@@ -9,30 +9,36 @@ import (
 )
 
 func (s *Store) LoadDelivery(ctx context.Context, projectID int64) (domain.DeliveryData, error) {
+	return s.LoadDeliveryWindow(ctx, projectID, domain.Period{To: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)})
+}
+
+// LoadDeliveryWindow отбирает когорты по дате приёмки, готовности или выпуска.
+// Ответы и инциденты могут поступать уже после конца выбранного периода.
+func (s *Store) LoadDeliveryWindow(ctx context.Context, projectID int64, p domain.Period) (domain.DeliveryData, error) {
 	var d domain.DeliveryData
 	var tracked int64
 	if err := s.db.QueryRowContext(ctx, `SELECT max(created_at, delivery_tracking_at) FROM projects WHERE id=?`, projectID).Scan(&tracked); err != nil {
 		return d, err
 	}
 	d.TrackedFrom = fromUnix(tracked)
-	tasks, err := s.loadAcceptedTasks(ctx, projectID)
+	tasks, err := s.loadAcceptedTasks(ctx, projectID, p)
 	if err != nil {
 		return d, err
 	}
 	d.Tasks = tasks
-	d.Reviews, err = s.loadDeliveryReviews(ctx, projectID)
+	d.Reviews, err = s.loadDeliveryReviews(ctx, projectID, p)
 	if err != nil {
 		return d, err
 	}
-	d.Changes, err = s.loadReleasedChanges(ctx, projectID)
+	d.Changes, err = s.loadReleasedChanges(ctx, projectID, p)
 	return d, err
 }
 
-func (s *Store) loadAcceptedTasks(ctx context.Context, projectID int64) ([]domain.AcceptedTask, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.card_id, coalesce(t.author_id, 0), t.title, t.task_type,
+func (s *Store) loadAcceptedTasks(ctx context.Context, projectID int64, p domain.Period) ([]domain.AcceptedTask, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT t.card_id,coalesce(t.issue_iid,0), coalesce(t.author_id, 0), t.title, t.task_type,
 		t.task_size, t.started_at, t.accepted_at, t.effort_verified_at, w.author_id, w.started_at, w.ended_at
 		FROM accepted_tasks t LEFT JOIN task_work w USING (project_id, card_id)
-		WHERE t.project_id=? ORDER BY t.accepted_at DESC, t.card_id DESC, w.author_id, w.started_at, w.ended_at`, projectID)
+		WHERE t.project_id=? AND t.accepted_at>=? AND t.accepted_at<? ORDER BY t.accepted_at DESC, t.card_id DESC, w.author_id, w.started_at, w.ended_at`, projectID, unix(p.From), unix(p.To))
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +48,7 @@ func (s *Store) loadAcceptedTasks(ctx context.Context, projectID int64) ([]domai
 		var task domain.AcceptedTask
 		var accepted int64
 		var started, verified, worker, workStart, workEnd sql.NullInt64
-		if err := rows.Scan(&task.CardID, &task.AuthorID, &task.Title, &task.Type, &task.Size, &started,
+		if err := rows.Scan(&task.CardID, &task.IssueIID, &task.AuthorID, &task.Title, &task.Type, &task.Size, &started,
 			&accepted, &verified, &worker, &workStart, &workEnd); err != nil {
 			return nil, err
 		}
@@ -60,9 +66,9 @@ func (s *Store) loadAcceptedTasks(ctx context.Context, projectID int64) ([]domai
 	return tasks, rows.Err()
 }
 
-func (s *Store) loadDeliveryReviews(ctx context.Context, projectID int64) ([]domain.DeliveryReview, error) {
+func (s *Store) loadDeliveryReviews(ctx context.Context, projectID int64, p domain.Period) ([]domain.DeliveryReview, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT ref, coalesce(author_id, 0), ready_at, reviewed_at,
-		coalesce(reviewer_id, 0) FROM delivery_reviews WHERE project_id=? ORDER BY ready_at DESC, ref`, projectID)
+		coalesce(reviewer_id, 0) FROM delivery_reviews WHERE project_id=? AND ready_at>=? AND ready_at<? ORDER BY ready_at DESC, ref`, projectID, unix(p.From), unix(p.To))
 	if err != nil {
 		return nil, err
 	}
@@ -81,9 +87,9 @@ func (s *Store) loadDeliveryReviews(ctx context.Context, projectID int64) ([]dom
 	return reviews, rows.Err()
 }
 
-func (s *Store) loadReleasedChanges(ctx context.Context, projectID int64) ([]domain.ReleasedChange, error) {
+func (s *Store) loadReleasedChanges(ctx context.Context, projectID int64, p domain.Period) ([]domain.ReleasedChange, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT ref, coalesce(author_id, 0), released_at, incident_at,
-		incident_kind FROM released_changes WHERE project_id=? ORDER BY released_at DESC, ref`, projectID)
+		incident_kind FROM released_changes WHERE project_id=? AND released_at>=? AND released_at<? ORDER BY released_at DESC, ref`, projectID, unix(p.From), unix(p.To))
 	if err != nil {
 		return nil, err
 	}
@@ -165,4 +171,17 @@ func (s *Store) DeleteDeliveryEntry(ctx context.Context, projectID int64, ref st
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM released_changes WHERE project_id=? AND ref=?`, projectID, ref)
 	return err
+}
+
+// Acceptance возвращает данные приёмки даже после удаления карточки с доски.
+func (s *Store) Acceptance(ctx context.Context, projectID, cardID int64) (*domain.AcceptedTask, error) {
+	var author, at int64
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(author_id,0),accepted_at FROM accepted_tasks WHERE project_id=? AND card_id=?`, projectID, cardID).Scan(&author, &at)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &domain.AcceptedTask{CardID: cardID, AuthorID: author, AcceptedAt: fromUnix(at)}, nil
 }

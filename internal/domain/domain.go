@@ -25,7 +25,7 @@ const (
 	SyncNever   = "never"
 	SyncRunning = "running"
 	SyncOK      = "ok"
-	SyncPartial = "partial" // Git загружен, провайдер вернул ошибку
+	SyncPartial = "partial" // достигнут лимит истории или недоступен провайдер
 	SyncFailed  = "failed"
 )
 
@@ -187,12 +187,20 @@ func (p Period) Previous() Period {
 	return Period{From: p.From.Add(-d), To: p.From}
 }
 
+// FileTotal сохраняет вклад до начала окна детальных данных.
+type FileTotal struct {
+	Path     string
+	AuthorID int64
+	Lines    int
+}
+
 // Dataset — все данные проекта, нужные для расчёта метрик.
 type Dataset struct {
-	Authors       map[int64]Author
-	Commits       []Commit // по возрастанию AuthoredAt
-	MergeRequests []MergeRequest
-	Issues        []Issue
-	BoardAwards   []BoardAward
-	Delivery      DeliveryData
+	Authors        map[int64]Author
+	EarlierChanges []FileTotal
+	Commits        []Commit // по возрастанию AuthoredAt
+	MergeRequests  []MergeRequest
+	Issues         []Issue
+	BoardAwards    []BoardAward
+	Delivery       DeliveryData
 }

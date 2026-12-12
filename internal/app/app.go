@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-git/go-git/v5/plumbing"
+
 	"teampulse/internal/config"
 	"teampulse/internal/domain"
 	"teampulse/internal/gitparse"
@@ -274,22 +276,20 @@ func (a *App) syncLocked(ctx context.Context, id int64) (res SyncResult, err err
 	}
 
 	res.Status = domain.SyncOK
-	var syncErr string
+
 	if provErr := a.syncProvider(ctx, p, &res); provErr != nil {
 		res.Status = domain.SyncPartial
-		syncErr = provErr.Error()
-		res.Warnings = append(res.Warnings, syncErr)
+		res.Warnings = append(res.Warnings, provErr.Error())
 		log.Warn("ошибка Т1 Код", "err", provErr)
 	}
 	if res.Truncated {
+		res.Status = domain.SyncPartial
 		res.Warnings = append(res.Warnings, fmt.Sprintf("загружено %d коммитов (лимит MAX_COMMITS), остальная история догрузится при следующих синхронизациях", res.NewCommits))
 	}
 	if res.Skipped > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("пропущено коммитов с некорректной датой: %d", res.Skipped))
 	}
-	if syncErr == "" && len(res.Warnings) > 0 {
-		syncErr = strings.Join(res.Warnings, "; ")
-	}
+	syncErr := strings.Join(res.Warnings, "; ")
 	_ = a.Store.SetSyncState(context.WithoutCancel(ctx), id, res.Status, syncErr, head)
 	res.Duration = time.Since(start).Round(time.Millisecond).String()
 	log.Info("синхронизация завершена", "status", res.Status, "commits", res.NewCommits, "mrs", res.MergeRequests,
@@ -312,7 +312,12 @@ func (a *App) syncGit(ctx context.Context, p domain.Project, res *SyncResult) (s
 	if err != nil {
 		return "", err
 	}
-	head, err := gitparse.ResolveBranch(repo, p.Branch)
+	var head plumbing.Hash
+	if gitparse.IsLocalPath(p.RepoURL) {
+		head, err = gitparse.ResolveBranch(repo, p.Branch)
+	} else {
+		head, err = gitparse.ResolveRemoteBranch(repo, p.Branch)
+	}
 	if errors.Is(err, gitparse.ErrEmptyRepo) {
 		res.Warnings = append(res.Warnings, "репозиторий пуст")
 		return "", nil
@@ -330,7 +335,7 @@ func (a *App) syncGit(ctx context.Context, p domain.Project, res *SyncResult) (s
 	if err != nil {
 		return "", fmt.Errorf("разбор истории: %w", err)
 	}
-	if err := a.Store.SaveCommits(ctx, p.ID, parsed.Commits); err != nil {
+	if err := a.Store.SyncCommits(ctx, p.ID, parsed.Commits, parsed.Unreachable); err != nil {
 		return "", err
 	}
 	res.NewCommits, res.Skipped, res.Truncated = len(parsed.Commits), parsed.Skipped, parsed.Truncated
@@ -377,13 +382,14 @@ func (a *App) syncProvider(ctx context.Context, p domain.Project, res *SyncResul
 
 // autoAssign назначает неназначенные задачи лучшему кандидату (Zerocracy).
 func (a *App) autoAssign(ctx context.Context, p domain.Project, prov provider.Provider) int {
-	ds, err := a.Store.LoadDataset(ctx, p.ID, time.Now().Add(time.Hour))
+	now := time.Now()
+	ds, err := a.Store.LoadWindow(ctx, p.ID, now.Add(-zerocracy.ActiveWindow), now.Add(time.Second), false)
 	if err != nil {
 		return 0
 	}
 	ds = metrics.WithoutBots(ds)
 	assigned := 0
-	for _, s := range zerocracy.Suggest(ds, time.Now(), nil, 20) {
+	for _, s := range zerocracy.Suggest(ds, now, nil, 20) {
 		if len(s.Candidates) == 0 || s.Candidates[0].Login == "" || s.Candidates[0].Expertise == 0 {
 			continue
 		}

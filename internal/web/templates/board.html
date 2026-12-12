@@ -20,6 +20,28 @@
   </details>
 </section>
 
+{{if and .Available .Board.Columns}}
+<details class="block">
+  <summary>Связать задачу из Т1 Код</summary>
+  <form method="post" action="{{.BoardURL}}" class="board-form">
+    {{template "boardTokens" .}}
+    <label class="field">Задача Т1 Код
+      <select name="issue" required>
+        <option value="">Выберите задачу</option>
+        {{range .Available}}<option value="{{.IID}}">#{{.IID}} · {{.Title}} · {{if eq .State "closed"}}закрыта{{else}}открыта{{end}}</option>{{end}}
+      </select>
+    </label>
+    <label class="field">Карточка
+      <select name="card">
+        <option value="">Создать в первом столбце</option>
+        {{range .Board.Columns}}{{range .Cards}}{{if not (or .Closed .IssueIID)}}<option value="{{.ID}}">#{{.ID}} · {{.Title}}</option>{{end}}{{end}}{{end}}
+      </select>
+    </label>
+    <p class="hint">После привязки цена карточки обнулится. Баллы начисляются за закрытие задачи в Т1 Код. Приёмка на доске учитывается отдельно в метриках поставки.</p>
+    <button class="btn btn-accent" name="action" value="issue-link">Связать задачу</button>
+  </form>
+</details>
+{{end}}
 {{if .Board.Columns}}
 <div class="board-scroll" role="region" aria-label="Столбцы доски" tabindex="0">
   <div class="board-track">
@@ -61,6 +83,8 @@
           <details class="board-card-editor" {{if eq .ID $.OpenCardID}}open{{end}}>
             <summary>
               <span class="board-card-title">{{.Title}}</span>
+              {{$issue := index $.Linked .IssueIID}}
+              {{if .IssueIID}}<span class="board-card-points">Т1 Код #{{.IssueIID}}{{if $issue.State}} · {{if eq $issue.State "closed"}}закрыта{{else}}открыта{{end}}{{end}}</span>{{end}}
               {{if or .Closed .Points}}
               <span class="board-card-meta">
                 {{if .Closed}}<span class="board-card-status">Принято</span>{{end}}
@@ -82,7 +106,8 @@
               <label class="field">Тип задачи<input name="type" maxlength="40" value="{{.Type}}"></label>
               <label class="field">Размер задачи<input name="size" maxlength="20" value="{{.Size}}" placeholder="Например, S, M или L"></label>
               {{if .StartedAt}}<span class="hint">В работе с {{.StartedAt.Format "02.01.2006 15:04"}} UTC</span>{{end}}
-              <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" required></label>
+              {{if .IssueIID}}<p class="hint">TeamPulse начисляет баллы один раз при закрытии задачи в Т1 Код.</p>
+              {{else}}<label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" required></label>{{end}}
               {{end}}
               <label class="field">Столбец
                 <select name="column">
@@ -95,7 +120,7 @@
                   <select name="author">
                     <option value="">Выберите разработчика</option>
                     {{range $.Developers}}
-                    <option value="{{.ID}}">{{.Name}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
+                    <option value="{{.ID}}" {{if eq .ID $issue.AssigneeID}}selected{{end}}>{{.Name}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
                     {{end}}
                   </select>
                   <span class="hint">Исполнитель определяет командный срез. Для начисления баллов его нужно указать.</span>

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"slices"
 	"time"
 )
@@ -18,6 +19,7 @@ type BoardColumn struct {
 }
 
 type BoardCard struct {
+	IssueIID    int        `json:"issue_iid,omitempty"`
 	ID          int64      `json:"id"`
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
@@ -81,4 +83,28 @@ func (b *Board) MoveCard(id, columnID, beforeID int64) error {
 	b.Columns[from].Cards = slices.Delete(b.Columns[from].Cards, cardIndex, cardIndex+1)
 	b.Columns[to].Cards = slices.Insert(b.Columns[to].Cards, insert, card)
 	return nil
+}
+
+// Accept фиксирует приёмку. Связанная задача получает баллы только в Т1 Код.
+func (b *Board) Accept(cardID, authorID int64, developers []Author, at time.Time) (*BoardAward, *AcceptedTask, error) {
+	col, row := b.CardIndex(cardID)
+	if col < 0 {
+		return nil, nil, ErrNotFound
+	}
+	card := &b.Columns[col].Cards[row]
+	if card.Closed {
+		return nil, nil, fmt.Errorf("%w: задание уже закрыто", ErrConflict)
+	}
+	if card.StartedAt != nil && at.Before(*card.StartedAt) {
+		return nil, nil, fmt.Errorf("%w: приёмка раньше начала работы", ErrInvalid)
+	}
+	if (card.Points > 0 || authorID != 0) && !slices.ContainsFunc(developers, func(a Author) bool { return a.ID == authorID }) {
+		return nil, nil, fmt.Errorf("%w: выберите разработчика для начисления баллов", ErrInvalid)
+	}
+	card.Closed = true
+	task := &AcceptedTask{CardID: card.ID, IssueIID: card.IssueIID, AuthorID: authorID, Title: card.Title, Type: card.Type, Size: card.Size, StartedAt: card.StartedAt, AcceptedAt: at}
+	if card.Points == 0 || card.IssueIID != 0 {
+		return nil, task, nil
+	}
+	return &BoardAward{CardID: card.ID, AuthorID: authorID, Points: card.Points, Title: card.Title, ClosedAt: at}, task, nil
 }

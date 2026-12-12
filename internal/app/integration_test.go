@@ -13,6 +13,7 @@ import (
 
 	"teampulse/internal/domain"
 	"teampulse/internal/report"
+	"teampulse/internal/secure"
 )
 
 func TestRealRepository(t *testing.T) {
@@ -71,4 +72,37 @@ func TestRealRepository(t *testing.T) {
 			t.Errorf("отчёт %s: %v", format, err)
 		}
 	}
+}
+
+// TestRealT1Code только читает данные настроенного стенда. Ничего не назначает.
+func TestRealT1Code(t *testing.T) {
+	base, project, token := os.Getenv("TP_IT_T1_URL"), os.Getenv("TP_IT_T1_PROJECT"), os.Getenv("TP_IT_T1_TOKEN")
+	if base == "" || project == "" || token == "" {
+		t.Skip("нет конфигурации для реального Т1 Код")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	a := newApp(t, false)
+	if _, err := secure.ValidateRemoteURL(ctx, base, false); err != nil {
+		t.Fatal(err)
+	}
+	p := domain.Project{Name: "T1", RepoURL: "fixture", Provider: domain.ProviderT1Code, ProviderURL: base, ProviderProjectID: project}
+	if err := a.Store.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if p.TokenEnc, err = a.Box.Encrypt(token); err != nil {
+		t.Fatal(err)
+	}
+	var result SyncResult
+	if err := a.syncProvider(ctx, p, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.MergeRequests == 0 || result.Issues == 0 {
+		t.Fatal("для проверки нужен проект с MR и задачами")
+	}
+	if _, err := a.GenerateReport(ctx, p.ID, DefaultPeriod(90, time.Now().UTC()), 0, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("получено MR %d, задач %d", result.MergeRequests, result.Issues)
 }

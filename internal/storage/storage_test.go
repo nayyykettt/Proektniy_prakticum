@@ -222,3 +222,33 @@ func TestSQLiteLiteralPathAndProjectName(t *testing.T) {
 		t.Fatalf("SQLite did not use the literal filename: %v", err)
 	}
 }
+
+func TestAmbiguousNamesAndManualAliases(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	p := domain.Project{Name: "team", RepoURL: "local"}
+	if err := s.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	commits := []domain.Commit{{SHA: "a", AuthorName: "Иван", AuthorEmail: "a@example.org"}, {SHA: "b", AuthorName: "Иван", AuthorEmail: "b@example.org"}}
+	if err := s.SaveCommits(ctx, p.ID, commits); err != nil {
+		t.Fatal(err)
+	}
+	if commits[0].AuthorID == commits[1].AuthorID {
+		t.Fatal("совпадение имени не доказывает совпадение адресов")
+	}
+	if err := s.SaveIssues(ctx, p.ID, []domain.Issue{{IID: 1, AssigneeName: "ИВАН", AssigneeLogin: "ivan"}}); err != nil {
+		t.Fatal(err)
+	}
+	people, err := s.ListAuthors(ctx, p.ID)
+	if err != nil || len(people) != 3 {
+		t.Fatalf("неоднозначный логин: %+v %v", people, err)
+	}
+	if err := s.MergeAuthors(ctx, p.ID, commits[0].AuthorID, commits[1].AuthorID); err != nil {
+		t.Fatal(err)
+	}
+	extra := []domain.Commit{{SHA: "new", AuthorName: "Другой псевдоним", AuthorEmail: "B@example.org"}}
+	if err := s.SaveCommits(ctx, p.ID, extra); err != nil || extra[0].AuthorID != commits[0].AuthorID {
+		t.Fatalf("ручное объединение потеряно: %+v %v", extra, err)
+	}
+}

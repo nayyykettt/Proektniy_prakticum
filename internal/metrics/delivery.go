@@ -37,7 +37,7 @@ type DeliveryCoverage struct {
 	Regressions    int        `json:"regressions"`
 }
 
-func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot) {
+func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot, get func(int64) *authorAcc) {
 	data := ds.Delivery
 	observed := data.ObservedAt
 	if observed.IsZero() {
@@ -60,6 +60,9 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot)
 			continue
 		}
 		coverage.AcceptedCount++
+		if task.AuthorID != 0 {
+			get(task.AuthorID)
+		}
 		if !task.AcceptedAt.Before(data.TrackedFrom) {
 			trackedAccepted++
 		}
@@ -117,7 +120,7 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot)
 	}
 
 	for _, review := range data.Reviews {
-		if !cohort.Contains(review.ReadyAt) || !f.has(review.AuthorID) {
+		if !cohort.Contains(review.ReadyAt) || !eligible(review.AuthorID) {
 			continue
 		}
 		coverage.ReviewsReady++
@@ -132,7 +135,7 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot)
 	}
 
 	for _, change := range data.Changes {
-		if !cohort.Contains(change.ReleasedAt) || !f.has(change.AuthorID) {
+		if !cohort.Contains(change.ReleasedAt) || !eligible(change.AuthorID) {
 			continue
 		}
 		deadline := change.ReleasedAt.Add(14 * 24 * time.Hour)

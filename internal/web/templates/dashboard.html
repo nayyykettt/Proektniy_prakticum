@@ -43,11 +43,11 @@
   <button class="btn btn-accent push">Показать</button>
 </form>
 
-{{if and (eq $s.Commits 0) (not .Running)}}
+{{if and (not $d.Snapshot.HasActivity) (not .Running)}}
 <section class="empty" role="status">
   {{if eq $p.SyncStatus "never"}}<p class="empty-title">Данные ещё не загружены</p><p class="muted">Запустите первую синхронизацию.</p>
   {{else}}<p class="empty-title">За выбранный период коммитов нет</p>
-  {{with .LastCommitAt}}<p class="muted">Последний загруженный коммит в выбранном срезе: {{date .}}. Нулевые метрики относятся к выбранному периоду.</p>
+  {{with .LastCommitAt}}<p class="muted">Последний загруженный коммит в выбранном срезе: {{date .}}. Выберите другой период, чтобы увидеть историю.</p>
   <a class="btn btn-outline" href="{{$.DataURL}}">Показать период с данными</a>
   {{else}}<p class="muted">В выбранном срезе пока нет загруженных коммитов. Проверьте состояние синхронизации и фильтры.</p>{{end}}{{end}}
 </section>
@@ -56,13 +56,14 @@
 <section class="kpis" aria-label="Ключевые метрики">
   {{if not .AuthorView}}
   <article class="kpi kpi-quality" aria-labelledby="quality-title">
-    <h2 class="kpi-title" id="quality-title">Качество разработки</h2>
+    <h2 class="kpi-title" id="quality-title">Индекс качества</h2>
     {{with .Quality}}
-    <div class="kpi-value"><span class="num-xl">{{.Points}}</span><span class="kpi-unit">из 100</span></div>
+    <div class="kpi-value"><span class="num-xl">{{.Points}}</span><span class="kpi-unit">из {{.Maximum}}</span></div>
     <details class="kpi-quality-details">
-      <summary>Веса метрик</summary>
-      <dl>{{range .Factors}}<div><dt>{{.Title}}</dt><dd>{{.Weight}}%</dd></div>{{end}}</dl>
-      <p>Веса пересчитываются пропорционально по доступным метрикам.</p>
+      <summary>Как рассчитано · {{len .Factors}} из 5</summary>
+      <dl>{{range .Factors}}<div><dt>{{.Title}} · до {{.Weight}} б.</dt><dd>{{.Value}}%</dd></div>{{end}}</dl>
+      <p>Доля каждого показателя умножается на его вес. Пропуски уменьшают максимум. Сравнивайте только одинаковые наборы показателей.</p>
+      <p>Коммитов в выборке — {{$s.Commits}}, влитых MR — {{$s.MRMerged}}, выпусков с полным окном — {{$d.Snapshot.Delivery.MatureChanges}}. Изменения тестов не подтверждают их успешное прохождение.</p>
     </details>
     {{else}}
     <div class="kpi-value"><span class="num-xl">—</span></div>
@@ -129,7 +130,7 @@
 <section class="split">
   <div class="split-side">
     <h2 class="display-s">Выводы и&nbsp;рекомендации</h2>
-    <p class="note">Правила срабатывают, когда метрика заметно изменилась к прошлому периоду.</p>
+    <p class="note">Выводы учитывают значения метрик и изменения к прошлому периоду.</p>
   </div>
   <ol class="recs">
     {{range $i, $r := .}}
@@ -237,6 +238,7 @@
     <p class="note">Баллы за MR, ревью, задачи и коммиты начисляются по правилам проекта. За задания на доске разработчик получает указанную в карточке цену при закрытии. Штрафы учитываются в общем итоге.</p>
   </div>
   <div class="scores">
+    <p class="note">Доля в сумме положительных баллов {{if .AuthorView}}проекта{{else}}выбранного среза{{end}}.</p>
     {{range $d.Contribution.Scores}}
     <div class="score">
       <span class="score-name">{{.Name}}</span>

@@ -13,7 +13,7 @@
       <label class="inline">Задача
         <select name="task" required>
           <option value="">Выберите карточку</option>
-          {{range .Tasks}}<option value="{{.CardID}}" {{if $.Task}}{{if eq $.Task.CardID .CardID}}selected{{end}}{{end}}>#{{.CardID}} · {{.Title}}</option>{{end}}
+          {{range .Tasks}}<option value="{{.CardID}}" {{if $.Task}}{{if eq $.Task.CardID .CardID}}selected{{end}}{{end}}>#{{.CardID}} · {{.Title}}{{if .IssueIID}} · Т1 Код #{{.IssueIID}}{{end}}</option>{{end}}
         </select>
       </label>
       <button class="btn btn-outline">Открыть</button>
