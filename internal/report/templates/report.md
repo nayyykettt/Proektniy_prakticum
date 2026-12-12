@@ -6,7 +6,7 @@
 {{end}}
 {{with .Quality}}**Индекс качества** — {{.Points}} из {{.Maximum}}. Сравнивайте только одинаковые наборы показателей.
 {{range .Factors}}
-- {{.Title}} — {{.Value}}% (до {{.Weight}} б.){{end}}
+- {{.Title}} — {{.Value}}% (вес {{.Weight}}){{end}}
 {{end}}
 ## Ключевые метрики
 

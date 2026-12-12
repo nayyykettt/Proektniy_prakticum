@@ -213,3 +213,24 @@ func TestParsePeriod(t *testing.T) {
 		t.Fatalf("период по умолчанию: %+v", p)
 	}
 }
+
+func TestLegacyQualityScale(t *testing.T) {
+	a := newApp(t, true)
+	ctx := context.Background()
+	p, err := a.CreateProject(ctx, 0, ProjectInput{Name: "archive", RepoURL: testutil.NewRepo(t).Dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const payload = `{"quality":{"points":24,"maximum":30,"factors":[{"weight":15,"value":80},{"weight":10,"value":90},{"weight":5,"value":60}]}}`
+	r := domain.StoredReport{ProjectID: p.ID, Trigger: "manual", From: time.Now().AddDate(0, 0, -1), To: time.Now(), Payload: []byte(payload)}
+	if err := a.Store.SaveReport(ctx, &r); err != nil {
+		t.Fatal(err)
+	}
+	d, stored, err := a.LoadReport(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Quality == nil || d.Quality.Points != 80 || d.Quality.Maximum != 100 || string(stored.Payload) != payload {
+		t.Fatalf("архивная оценка: %+v", d.Quality)
+	}
+}

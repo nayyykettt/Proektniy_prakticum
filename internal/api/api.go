@@ -39,6 +39,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("POST /api/projects/{id}/sync", h.sync)
 
 	route("GET /api/projects/{id}/graph", h.graph)
+	route("GET /api/projects/{id}/graph/file", h.graphFile)
 	route("GET /api/projects/{id}/board", h.board)
 	route("GET /api/projects/{id}/delivery", h.delivery)
 	route("PUT /api/projects/{id}/delivery/{kind}", h.recordDelivery)
@@ -534,4 +535,20 @@ func (h *Handler) graph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, graph)
+}
+
+func (h *Handler) graphFile(w http.ResponseWriter, r *http.Request) {
+	id, err := PathID(r, "id")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	q := r.URL.Query()
+	preview, err := h.App.GraphPreview(r.Context(), id, q.Get("sha"), q.Get("path"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	httpx.JSON(w, http.StatusOK, preview)
 }

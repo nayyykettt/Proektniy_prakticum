@@ -2,7 +2,10 @@ package storage
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
+
 	"teampulse/internal/domain"
 )
 
@@ -48,4 +51,19 @@ func (s *Store) WalkGraphCommits(ctx context.Context, id int64, p domain.Period,
 		visit(c)
 	}
 	return nil
+}
+
+// GraphChange разрешает просмотр только импортированной пары коммит/путь проекта.
+func (s *Store) GraphChange(ctx context.Context, id int64, sha, path string) (domain.FileChange, string, error) {
+	var f domain.FileChange
+	var message string
+	err := s.db.QueryRowContext(ctx, `SELECT f.path,f.previous_path,f.change_kind,c.message
+ FROM file_changes f JOIN commits c USING(project_id,sha)
+ WHERE f.project_id=? AND f.sha=? AND f.excluded=0 AND c.is_merge=0
+ AND (f.path=? OR (c.paths_indexed=0 AND f.previous_path<>'' AND f.path=f.previous_path || ' => ' || ?))`, id, sha, path, path).Scan(&f.Path, &f.PreviousPath, &f.Kind, &message)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = domain.ErrNotFound
+	}
+	f.Path = path
+	return f, message, err
 }

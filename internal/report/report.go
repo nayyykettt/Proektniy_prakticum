@@ -132,7 +132,7 @@ func renderCSV(w io.Writer, d *Data) error {
 	if q := d.Quality; q != nil {
 		rows = append(rows, []string{"Индекс качества", itoa(q.Points), "из " + itoa(q.Maximum)})
 		for _, factor := range q.Factors {
-			rows = append(rows, []string{factor.Title, Num(&factor.Value), "%", "вес до " + itoa(factor.Weight) + " баллов"})
+			rows = append(rows, []string{factor.Title, Num(&factor.Value), "%", "вес " + itoa(factor.Weight)})
 		}
 	}
 	for _, t := range d.Trends {

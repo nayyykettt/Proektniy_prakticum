@@ -18,65 +18,49 @@
   const grouping = root.querySelector('#grouping');
   let folders = [];
 
-  // Папки задают области раскладки, не участвуя в подсчёте связей.
-  function packFolders(d3) {
-    const groups = new Map();
-    for (const n of nodes) {
-      if (!n.file) continue;
-      const path = n.file.path;
-      const end = grouping.value === 'top' ? path.indexOf('/') : path.lastIndexOf('/');
-      const label = end < 0 ? 'Корень проекта' : path.slice(0, end + 1);
-      if (!groups.has(label)) groups.set(label, {label, files: []});
-      groups.get(label).files.push(n);
-    }
-    folders = [...groups.values()].sort((a, b) => b.files.length - a.files.length || a.label.localeCompare(b.label));
-    for (const folder of folders) {
-      folder.r = 26 * Math.sqrt(folder.files.length) + 18;
-    }
-    // Отдельная короткая симуляция резервирует место для каждой папки и центра.
-    const center = {fx: 0, fy: 0, r: 54};
-    d3.forceSimulation([center, ...folders]).stop()
-      .force('inward', d3.forceRadial(0).strength(.12))
-      .force('padding', d3.forceCollide(f => f.r + 15).iterations(3))
-      .tick(120);
-    for (const folder of folders) {
-      folder.offsetX = folder.x;
-      folder.offsetY = folder.y;
-      folder.files.forEach((n, i) => {
-        const angle = i * Math.PI * (3 - Math.sqrt(5));
-        const radius = 26 * Math.sqrt(i);
-        n.homeX = folder.x + radius * Math.cos(angle);
-        n.homeY = folder.y + radius * Math.sin(angle);
-        n.x = n.homeX;
-        n.y = n.homeY;
+  function folderName(path) {
+    const end = grouping.value === 'top' ? path.indexOf('/') : path.lastIndexOf('/');
+    return end < 0 ? 'Корень проекта' : path.slice(0, end + 1);
+  }
+
+  // Резервируем каждой ветке сектор, а её файлы раскладываем веером.
+  function layoutBranches() {
+    const width = f => Math.sqrt(f.files.length);
+    const total = folders.reduce((sum, f) => sum + width(f), 0);
+    const radius = Math.max(115, total * 19);
+    let angle = -Math.PI / 2;
+    let outer = 0;
+    for (const f of folders) {
+      const sector = 2 * Math.PI * width(f) / total;
+      const axis = angle + sector / 2;
+      angle += sector;
+      f.x = f.homeX = radius * Math.cos(axis);
+      f.y = f.homeY = radius * Math.sin(axis);
+      const columns = Math.ceil(1.7 * width(f));
+      f.files.forEach((n, i) => {
+        const row = Math.floor(i / columns);
+        const count = Math.min(columns, f.files.length - row * columns);
+        const spread = Math.min(1.2 * Math.PI, sector * .86 * (radius + 95) / 95);
+        const direction = axis + spread * ((i % columns + .5) / count - .5);
+        const distance = 95 + 53 * row;
+        n.dx = distance * Math.cos(direction);
+        n.dy = distance * Math.sin(direction);
+        n.x = f.x + n.dx;
+        n.y = f.y + n.dy;
+        outer = Math.max(outer, Math.hypot(n.x, n.y));
       });
     }
+    return outer + 85;
   }
 
-  function attractFiles(alpha) {
+  function attractBranches(alpha) {
     const center = nodes[0];
-    for (const folder of folders) {
-      for (const n of folder.files) {
-        n.vx += (center.fx + n.homeX - n.x) * alpha * .65;
-        n.vy += (center.fy + n.homeY - n.y) * alpha * .65;
-      }
-    }
-  }
-
-  // На плотном графе суммарная сила связей может вытянуть файл за границы папки.
-  function constrainFolders() {
-    for (const folder of folders) {
-      folder.x = nodes[0].fx + folder.offsetX;
-      folder.y = nodes[0].fy + folder.offsetY;
-      for (const n of folder.files) {
-        if (n.fx != null) continue;
-        const dx = n.x - folder.x, dy = n.y - folder.y;
-        const distance = Math.hypot(dx, dy);
-        const limit = folder.r - n.r - 3;
-        if (distance > limit) {
-          n.x = folder.x + dx * limit / distance;
-          n.y = folder.y + dy * limit / distance;
-        }
+    for (const f of folders) {
+      f.vx += (center.fx + f.homeX - f.x) * alpha * .65;
+      f.vy += (center.fy + f.homeY - f.y) * alpha * .65;
+      for (const n of f.files) {
+        n.vx += (f.x + n.dx - n.x) * alpha * .55;
+        n.vy += (f.y + n.dy - n.y) * alpha * .55;
       }
     }
   }
@@ -87,20 +71,12 @@
     const visible = new Set([focus]);
     const x = n => w / 2 + panX + n.x * scale;
     const y = n => h / 2 + panY + n.y * scale;
-    for (const folder of folders) {
-      ctx.beginPath();
-      ctx.ellipse(x(folder), y(folder), folder.r * scale, folder.r * scale, 0, 0, 2 * Math.PI);
-      ctx.fillStyle = '#1DAFF70D';
-      ctx.strokeStyle = '#1DAFF740';
-      ctx.lineWidth = 1;
-      ctx.fill();
-      ctx.stroke();
-    }
     for (const {source, target, weight} of links) {
-      const lit = focus === source || focus === target;
+      const lit = focus === source || focus === target ||
+        (focus?.center && source.files) || (focus?.folder && target === focus.folder);
       if (lit) { visible.add(source); visible.add(target); }
       ctx.globalAlpha = lit ? .8 : focus ? .06 : .34;
-      ctx.strokeStyle = lit ? source.color : '#8695a3';
+      ctx.strokeStyle = lit || source.center || source.files ? source.color : '#8695a3';
       ctx.lineWidth = (.55 + Math.log1p(weight) * .85) * Math.min(scale, 1.5);
       ctx.beginPath();
       ctx.moveTo(x(source), y(source));
@@ -132,7 +108,7 @@
     ctx.fillStyle = '#086b9e';
     for (const folder of folders) {
       folder.hit = null;
-      if (focus && !folder.files.some(n => visible.has(n))) continue;
+      if (focus && !visible.has(folder)) continue;
       const text = folder.label.length > 26 ? '…/' + folder.label.slice(-23) : folder.label;
       const half = ctx.measureText(text).width / 2 + 5;
       const cx = x(folder), cy = y(folder) - folder.r * scale - 5;
@@ -144,7 +120,7 @@
     }
     ctx.fillStyle = '#2A2A2D';
     for (const n of [focus, ...nodes]) {
-      if (!n || (focus && !visible.has(n))) continue;
+      if (!n || n.files || (focus && !visible.has(n))) continue;
       if (!focus && !n.center && scale < (n.file ? .72 : .38)) continue;
       ctx.font = n.file ? '13px Onest, sans-serif' : '500 15px Onest, sans-serif';
       const text = n.label.length > 35 ? n.label.slice(0, 31) + '…' : n.label;
@@ -158,10 +134,10 @@
     reset.textContent = Math.round(scale * 100) + '%';
   }
 
-  function fit() {
-    if (!nodes.length) return draw();
+  function fit(items = nodes) {
+    if (!items.length) return draw();
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const n of [...nodes, ...folders]) {
+    for (const n of items) {
       left = Math.min(left, n.x - n.r);
       right = Math.max(right, n.x + n.r);
       top = Math.min(top, n.y - n.r);
@@ -192,38 +168,60 @@
       return;
     }
     status.textContent = '';
+    const grouped = grouping.value !== 'off';
+    const limit = Number(fields.limit.value);
     const people = new Map();
-    for (const a of [center, ...graph.authors]) {
-      if (!a.visible || people.has(a.id)) continue;
+    const groups = new Map();
+    function addAuthor(a) {
       const main = a === center;
       const node = {author: a, label: name(a), center: main, r: main ? 19 : 12, color: main ? blue : green};
       if (main) node.fx = node.fy = 0;
       people.set(a.id, node);
       nodes.push(node);
     }
+    addAuthor(center);
     for (const file of graph.files) {
-      const node = {file, label: basename(file), color: grey, r: 5 + 2.5 * Math.log1p(file.commits)};
-      nodes.push(node);
-      for (const e of file.edges) {
-        const source = people.get(e.author);
-        if (source) links.push({source, target: node, weight: e.commits});
+      const label = grouped ? folderName(file.path) : null;
+      let folder = groups.get(label);
+      // Учитываем и папки в лимите. Не создаём пустых веток и изолированных авторов.
+      if (nodes.length + (grouped && !folder ? 2 : 1) > limit) break;
+      if (grouped && !folder) {
+        folder = {label, files: [], color: color('folder'), r: 14};
+        groups.set(label, folder);
+        folders.push(folder);
+        nodes.push(folder);
       }
+      const node = {file, folder, label: basename(file), color: grey, r: 5 + 2.5 * Math.log1p(file.commits)};
+      nodes.push(node);
+      if (folder) folder.files.push(node);
+      for (const e of file.edges) {
+        const a = authors.get(e.author);
+        if (!people.has(a.id) && a.visible && nodes.length < limit) addAuthor(a);
+        const source = people.get(e.author);
+        if (!source) continue;
+        links.push({source: source.center && folder ? folder : source, target: node, weight: e.commits});
+      }
+    }
+    for (const folder of folders) {
+      links.push({source: nodes[0], target: folder, weight: folder.files.length});
     }
     const radius = Math.max(105, 34 * Math.sqrt(nodes.length));
     const d3 = GraphForce;
-    const grouped = grouping.value !== 'off';
-    if (grouped) packFolders(d3);
-    const outer = grouped ? Math.max(...folders.map(f => Math.hypot(f.x, f.y) + f.r)) + 60 : radius * 1.65;
+    const outer = grouped ? layoutBranches() : radius * 1.65;
     simulation = d3.forceSimulation(nodes)
-      .force('links', d3.forceLink(links).distance(radius).strength(grouped ? link => .025 / link.target.file.edges.length : .18))
-      .force('repel', d3.forceManyBody().strength(grouped ? -22 : -180))
+      .force('links', d3.forceLink(links).distance(link => {
+        if (!grouped) return radius;
+        if (link.target.files) return Math.hypot(link.target.homeX, link.target.homeY);
+        if (link.source.files) return Math.hypot(link.target.dx, link.target.dy);
+        return 110;
+      }).strength(link => !grouped ? .18 : link.source.files || link.target.files ? .12 : .02 / link.target.file.edges.length))
+      .force('repel', d3.forceManyBody().strength(grouped ? -30 : -180))
       .force('space', d3.forceCollide(n => n.r + 13))
-      .force('ring', d3.forceRadial(n => n.file ? radius : outer).strength(n => grouped && n.file ? 0 : .2))
-      .force('folders', grouped ? attractFiles : null)
-      .on('tick', () => { constrainFolders(); draw(); });
+      .force('ring', d3.forceRadial(n => n.file ? radius : outer).strength(n => grouped && !n.author ? 0 : .2))
+      .force('folders', grouped ? attractBranches : null)
+      .on('tick', draw);
     simulation.tick(65);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) simulation.stop().tick(160);
-    constrainFolders();
     fit();
   }
 
@@ -243,7 +241,74 @@
     row.append(value);
   }
 
+  let previewRequest;
+  async function showPreview(file) {
+    const request = previewRequest = new AbortController();
+    const box = add('div', 'Загружаем файл…');
+    box.className = 'graph-preview';
+    try {
+      const params = new URLSearchParams({sha: file.last_sha, path: file.last_path || file.path});
+      const response = await fetch(root.dataset.endpoint + '/file?' + params, {signal: request.signal});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (request.signal.aborted) return;
+      box.replaceChildren();
+      function element(tag, text, parent = box) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        parent.append(el);
+        return el;
+      }
+      if (data.message) element('p', data.message).className = 'graph-message';
+      if (data.previous_path) element('p', 'Прежний путь · ' + data.previous_path);
+      const notes = {
+        binary: 'Двоичный файл или текст в кодировке, отличной от UTF-8.',
+        deleted: 'В этом коммите файл удалён.',
+        unavailable: 'Версия недоступна. Проверьте синхронизацию проекта.',
+        truncated: 'Показаны первые 256 КиБ файла.'
+      };
+      if (notes[data.status]) element('p', notes[data.status]);
+      const hasText = data.status === 'ok' || data.status === 'truncated';
+      if (!hasText && !data.changes) return;
+      const toolbar = element('div', '');
+      toolbar.className = 'graph-preview-tools';
+      const code = element('pre', '');
+      code.tabIndex = 0;
+      const views = new Map();
+      function view(label, text) {
+        const button = element('button', label, toolbar);
+        views.set(button, text);
+        button.onclick = () => {
+          for (const b of views.keys()) b.setAttribute('aria-pressed', String(b === button));
+          code.textContent = text;
+          code.scrollTop = code.scrollLeft = 0;
+          code.setAttribute('aria-label', label);
+        };
+      }
+      if (hasText) view('Файл', data.content || 'Файл пуст');
+      if (data.changes) view('Изменения', data.changes);
+      views.keys().next().value.click();
+      const expand = element('button', 'Развернуть', toolbar);
+      expand.onclick = () => {
+        const dialog = element('dialog', '');
+        dialog.className = 'graph-reader';
+        const close = element('button', 'Закрыть', dialog);
+        close.className = 'btn btn-outline';
+        close.onclick = () => dialog.close();
+        element('h2', file.last_path || file.path, dialog);
+        element('p', name(authors.get(file.last_author)) + ' · ' + file.last_sha.slice(0, 8), dialog);
+        dialog.append(code.cloneNode(true));
+        dialog.onclose = () => dialog.remove();
+        dialog.showModal();
+      };
+    } catch {
+      if (!request.signal.aborted) box.textContent = 'Не удалось загрузить файл. Выберите его повторно.';
+    }
+  }
+
   function choose(node) {
+    previewRequest?.abort();
+    if (node?.files) return openFolder(node);
     selected = nodes.includes(node) ? node : null;
     hover = null;
     draw();
@@ -254,7 +319,10 @@
       const f = node.file;
       add('h2', basename(f));
       add('p', f.path);
-      add('p', 'Последнее изменение ' + new Date(f.last).toLocaleString('ru-RU', {timeZone:'UTC'}) + ' UTC');
+      add('h3', 'Последнее изменение за период');
+      person(authors.get(f.last_author), f.last_sha.slice(0, 8));
+      add('p', new Date(f.last).toLocaleString('ru-RU', {timeZone:'UTC'}) + ' UTC');
+      showPreview(f);
       const plus = f.edges.reduce((sum, e) => sum + e.added, 0);
       const minus = f.edges.reduce((sum, e) => sum + e.deleted, 0);
       if (!f.edges.some(e => e.partial)) add('p', 'Всего строк +' + plus + ' / −' + minus);
@@ -283,7 +351,9 @@
       if (!a) return;
       add('h2', name(a));
       add('p', 'Файлов ' + a.files + ' · Общих ' + graph.shared + ' · Коммитов ' + a.commits);
-      if (graph.matches > graph.files.length || graph.files.some(f => f.edges.some(e => !authors.get(e.author).visible))) {
+      const displayed = nodes.filter(n => n.file);
+      const shownAuthors = new Set(nodes.filter(n => n.author).map(n => n.author.id));
+      if (graph.matches > displayed.length || displayed.some(n => n.file.edges.some(e => !shownAuthors.has(e.author)))) {
         add('p', 'Показано узлов ' + nodes.length + '. Часть связей скрыта лимитом. В карточках учтены все авторы.');
       }
       add('h3', 'Общие файлы с коллегами');
@@ -314,11 +384,10 @@
   }
 
   function openFolder(folder) {
-    choose(null);
-    scale = Math.max(.08, Math.min(2, (w - 100) / (2 * folder.r), (h - 160) / (2 * folder.r)));
-    panX = -folder.x * scale;
-    panY = -folder.y * scale;
-    draw();
+    previewRequest?.abort();
+    selected = folder;
+    hover = null;
+    fit([folder, ...folder.files]);
     panel.replaceChildren();
     add('button', '← Весь граф', () => { choose(null); fit(); });
     add('h2', folder.label);
@@ -336,7 +405,7 @@
   }
   minus.onclick = () => zoom(1 / 1.25);
   plus.onclick = () => zoom(1.25);
-  reset.onclick = fit;
+  reset.onclick = () => fit();
   canvas.onwheel = e => {
     e.preventDefault();
     zoom(Math.exp(-Math.sign(e.deltaY) * .14), e.offsetX - w / 2, e.offsetY - h / 2);
@@ -352,12 +421,12 @@
   canvas.onpointerdown = e => {
     if (drag || e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
-    drag = {id: e.pointerId, node: hit(e), folder: folderAt(e), x: e.offsetX, y: e.offsetY, px: panX, py: panY};
+    drag = {id: e.pointerId, node: hit(e) || folderAt(e), x: e.offsetX, y: e.offsetY, px: panX, py: panY};
   };
   canvas.onpointermove = e => {
     if (!drag) {
-      hover = hit(e);
-      canvas.toggleAttribute('data-hit', !!hover || !!folderAt(e));
+      hover = hit(e) || folderAt(e);
+      canvas.toggleAttribute('data-hit', !!hover);
       return draw();
     }
     if (drag.id !== e.pointerId) return;
@@ -379,8 +448,7 @@
   canvas.onpointerup = canvas.onpointercancel = e => {
     if (drag?.id !== e.pointerId) return;
     if (!drag.moved && e.type === 'pointerup') {
-      if (drag.folder) openFolder(drag.folder);
-      else choose(drag.node);
+      choose(drag.node);
     }
     if (drag.moved && drag.node && !drag.node.center) {
       drag.node.fx = drag.node.fy = null;
@@ -391,6 +459,7 @@
   canvas.onpointerleave = () => { hover = null; draw(); };
 
   function clearLayout() {
+    previewRequest?.abort();
     simulation?.stop();
     selected = hover = drag = null;
     nodes = [];
