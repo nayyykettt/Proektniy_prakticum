@@ -1,0 +1,40 @@
+{{define "pageHead"}}
+<link rel="stylesheet" href="{{asset "graph.css"}}">
+<script defer src="{{asset "d3-force.min.js"}}"></script>
+<script defer src="{{asset "graph.js"}}"></script>
+{{end}}
+{{define "content"}}
+<section class="graph" data-endpoint="/api/projects/{{.Project.ID}}/graph">
+<h1 class="display-xl">Граф</h1>
+<form id="graphFilters">
+<label class="field">Разработчик<select name="author" aria-label="Разработчик"><option value="">Автовыбор</option></select></label>
+<label class="field">С<input type="date" name="from" required value="{{.Filter.From}}"></label>
+<label class="field">По<input type="date" name="to" required value="{{.Filter.To}}"></label>
+<label class="field">Лимит узлов<select name="limit"><option>30</option><option selected>100</option><option>200</option><option>300</option></select></label>
+<button class="btn btn-accent">Применить</button>
+<div class="graph-tools">
+<div class="graph-modes" role="group" aria-label="Показать файлы">
+<label><input type="radio" name="mode" value="all" checked>Все файлы</label>
+<label><input type="radio" name="mode" value="shared">Общие</label>
+<label><input type="radio" name="mode" value="solo">Только свои</label>
+</div>
+<label class="field graph-grouping"><select id="grouping" aria-label="Группировка файлов">
+<option value="folder">По папкам</option>
+<option value="top">По верхнему уровню</option>
+<option value="off">Без группировки</option>
+</select></label>
+<label class="field"><input type="search" name="q" placeholder="Поиск по пути или автору" aria-label="Поиск по пути или автору"></label>
+</div>
+</form>
+<div class="graph-frame">
+<div class="graph-stage">
+<canvas aria-label="Связи разработчиков и файлов. Выбрать узел можно также в списке рядом."></canvas>
+<div class="graph-key"><span>В центре</span><span>Файл</span><span>Коллега</span></div>
+<div class="graph-status" role="status">Загружаем историю…</div>
+<div class="graph-zoom"><button aria-label="Уменьшить">−</button><button aria-label="Вписать граф">100%</button><button aria-label="Увеличить">+</button></div>
+</div>
+<aside aria-label="Подробности графа" aria-live="polite"></aside>
+</div>
+<p class="graph-note">Нажмите на название папки, чтобы приблизить её файлы. Чем крупнее файл на графе, тем больше коммитов его затронули. Толщина линии показывает число коммитов автора в этом файле. Общие файлы показывают пересечение работы и сами по себе не доказывают сотрудничество.</p>
+</section>
+{{end}}

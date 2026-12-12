@@ -33,7 +33,16 @@ func (s *Store) LastCommitDates(ctx context.Context, projectID int64) (map[int64
 
 // KnownSHAs возвращает множество уже загруженных коммитов (для инкрементальной синхронизации).
 func (s *Store) KnownSHAs(ctx context.Context, projectID int64) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT sha FROM commits WHERE project_id=?`, projectID)
+	return s.commitIndex(ctx, projectID, false)
+}
+
+// SyncIndex возвращает false для старых SHA, требующих однократного обновления путей.
+func (s *Store) SyncIndex(ctx context.Context, projectID int64) (map[string]bool, error) {
+	return s.commitIndex(ctx, projectID, true)
+}
+
+func (s *Store) commitIndex(ctx context.Context, projectID int64, checkPaths bool) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT sha,paths_indexed FROM commits WHERE project_id=?`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -41,10 +50,11 @@ func (s *Store) KnownSHAs(ctx context.Context, projectID int64) (map[string]bool
 	out := make(map[string]bool)
 	for rows.Next() {
 		var sha string
-		if err := rows.Scan(&sha); err != nil {
+		var indexed bool
+		if err := rows.Scan(&sha, &indexed); err != nil {
 			return nil, err
 		}
-		out[sha] = true
+		out[sha] = !checkPaths || indexed
 	}
 	return out, rows.Err()
 }
@@ -82,26 +92,36 @@ func (s *Store) SyncCommits(ctx context.Context, projectID int64, commits []doma
 func saveCommits(ctx context.Context, tx *sql.Tx, projectID int64, commits []domain.Commit) error {
 	for i := range commits {
 		c := &commits[i]
-		id, err := resolveAuthor(ctx, tx, projectID, c.AuthorName, c.AuthorEmail, "")
-		if err != nil {
-			return err
-		}
-		c.AuthorID = id
-		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits
-					(project_id, sha, author_id, authored_at, tz_offset, message, is_merge, additions, deletions, files_changed)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			projectID, c.SHA, id, unix(c.AuthoredAt), c.TZOffset, c.Message, boolInt(c.IsMerge),
-			c.Additions, c.Deletions, c.FilesChanged)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			continue
+		if c.RefreshPaths {
+			// Не меняем авторов и ручные объединения при обновлении старого индекса.
+			if _, err := tx.ExecContext(ctx, `UPDATE commits SET paths_indexed=1, additions=?,deletions=?,files_changed=? WHERE project_id=? AND sha=?`, c.Additions, c.Deletions, c.FilesChanged, projectID, c.SHA); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM file_changes WHERE project_id=? AND sha=?`, projectID, c.SHA); err != nil {
+				return err
+			}
+		} else {
+			id, err := resolveAuthor(ctx, tx, projectID, c.AuthorName, c.AuthorEmail, "")
+			if err != nil {
+				return err
+			}
+			c.AuthorID = id
+			res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits
+					(project_id, sha, author_id, authored_at, tz_offset, message, is_merge, additions, deletions, files_changed,paths_indexed)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,1)`,
+				projectID, c.SHA, id, unix(c.AuthoredAt), c.TZOffset, c.Message, boolInt(c.IsMerge),
+				c.Additions, c.Deletions, c.FilesChanged)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				continue
+			}
 		}
 		for _, f := range c.Files {
 			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO file_changes
-						(project_id, sha, path, additions, deletions, is_test, excluded) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				projectID, c.SHA, f.Path, f.Additions, f.Deletions, boolInt(f.IsTest), boolInt(f.Excluded)); err != nil {
+						(project_id, sha, path, additions, deletions, is_test, excluded,previous_path,change_kind,binary_file) VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?)`,
+				projectID, c.SHA, f.Path, f.Additions, f.Deletions, boolInt(f.IsTest), boolInt(f.Excluded), f.PreviousPath, f.Kind, f.Binary); err != nil {
 				return err
 			}
 		}

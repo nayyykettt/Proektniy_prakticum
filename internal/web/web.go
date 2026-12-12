@@ -79,6 +79,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	page("GET /{$}", h.index)
 	page("POST /projects", h.createProject)
 	page("GET /projects/{id}", h.dashboard)
+	page("GET /projects/{id}/graph", h.graph)
 	page("GET /projects/{id}/board", h.board)
 	page("GET /projects/{id}/delivery", h.delivery)
 	page("POST /projects/{id}/delivery", h.updateDelivery)
@@ -151,6 +152,7 @@ type Base struct {
 	Project      *domain.Project
 	Tab          string
 	Refresh      bool // автообновление страницы во время синхронизации
+	GraphURL     string
 	DashboardURL string
 	BoardURL     string
 	ReportsURL   string
@@ -551,6 +553,7 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 		AuthorView: authorID != 0, AuthorID: authorID, Points: map[int64]int{}, AuthorNames: map[int64]string{},
 		WorkStart: h.App.Cfg.WorkdayStart, WorkEnd: h.App.Cfg.WorkdayEnd,
 	}
+	v.GraphURL = fmt.Sprintf("/projects/%d/graph?%s", p.ID, f.Query())
 	v.Project, v.Tab, v.Refresh = p, "dashboard", v.Running
 	v.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
 	v.BoardURL = fmt.Sprintf("/projects/%d/board?%s", p.ID, f.Query())
@@ -945,4 +948,23 @@ func (h *Handler) mergeAuthors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, fmt.Sprintf("/projects/%d/settings", p.ID), "merged")
+}
+
+func (h *Handler) graph(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.project(w, r)
+	if !ok {
+		return
+	}
+	f, _, err := parseFilter(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	b := h.base(r, "Граф — "+p.Name)
+	b.Project, b.Tab = p, "graph"
+	b.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
+	h.render(w, r, http.StatusOK, "graph.html", struct {
+		Base
+		Filter Filter
+	}{b, f})
 }

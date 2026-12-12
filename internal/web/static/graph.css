@@ -1,0 +1,52 @@
+.graph { margin-top: 40px; --peer: #22976b; --file: #9299a3; }
+.graph h1 { margin: 0 0 32px; }
+#graphFilters { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(4, auto); align-items: end; gap: 20px 16px; }
+.graph .field input, .graph .field select { height: 44px; font-size: 16px; padding: 0 12px; }
+.graph-tools { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.graph-tools .field { width: min(100%, 320px); }
+.graph-tools .graph-grouping { width: auto; margin-left: auto; }
+.graph-folder { color: var(--accent-deep); font-weight: 500; }
+.graph aside .graph-child { padding-left: 14px; }
+.graph-modes, .graph-zoom { display: flex; background: var(--surface); padding: 4px; border-radius: 40px; }
+.graph-modes label { position: relative; border-radius: 32px; padding: 8px 18px; font-size: 15px; cursor: pointer; }
+.graph-modes input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.graph-modes label:has(:checked) { background: white; font-weight: 500; }
+.graph-modes label:focus-within { outline: 2px solid var(--accent); }
+.graph-frame { display: grid; grid-template-columns: minmax(0, 1fr) 320px; border: 1px solid var(--line); border-radius: var(--radius); margin-top: 20px; overflow: hidden; --height: clamp(510px, 64vh, 850px); }
+.graph-stage { height: var(--height); position: relative; }
+.graph canvas { position: absolute; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.graph canvas[data-hit] { cursor: pointer; }
+.graph canvas:active { cursor: grabbing; }
+.graph-key, .graph-zoom, .graph-status { position: absolute; }
+.graph-key { display: flex; gap: 16px; top: 16px; left: 20px; font-size: 14px; pointer-events: none; background: #ffffffe6; }
+.graph-key span::before { content: ''; display: inline-block; margin-right: 6px; border-radius: 50%; width: 10px; height: 10px; background: var(--accent); }
+.graph-key span:nth-child(2)::before { background: var(--file); }
+.graph-key span:last-child::before { background: var(--peer); }
+.graph-zoom { bottom: 16px; left: 16px; }
+.graph-zoom button, .graph-row { background: transparent; border: 0; cursor: pointer; }
+.graph-zoom button { border-radius: 24px; min-width: 38px; height: 36px; font-size: 20px; }
+.graph-zoom button:nth-child(2) { font-size: 14px; min-width: 60px; }
+.graph-zoom button:hover { background: white; }
+.graph-status { inset: 15% 10%; display: grid; place-content: center; text-align: center; color: var(--muted); pointer-events: none; }
+.graph-status:empty { display: none; }
+.graph aside { padding: 24px; height: var(--height); overflow: auto; overflow-wrap: anywhere; border-left: 1px solid var(--line-soft); }
+.graph aside h2 { font-size: 24px; font-weight: 500; margin: 8px 0; }
+.graph aside h3 { font-size: 16px; font-weight: 500; margin: 24px 0 8px; }
+.graph aside p, .graph-note { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 8px 0 16px; }
+.graph-note { margin-top: 16px; }
+.graph-row { width: 100%; padding: 12px 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; border-top: 1px solid var(--line-soft); font-size: 15px; }
+.graph-row span { flex-shrink: 0; font-size: 13px; color: var(--muted); }
+.graph-row:hover { color: var(--accent-deep); }
+@media (max-width: 1000px) {
+  #graphFilters { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  #graphFilters .field:first-child { grid-column: 1 / -1; }
+  .graph-frame { grid-template-columns: 1fr; --height: 55vh; }
+  .graph aside { height: auto; max-height: 420px; border: 0; border-top: 1px solid var(--line-soft); }
+}
+@media (max-width: 600px) {
+  .graph-tools .field { width: 100%; }
+  .graph-modes label { padding: 9px 10px; font-size: 13px; }
+  .graph-key { font-size: 12px; gap: 10px; left: 12px; }
+  #graphFilters { gap: 12px 8px; }
+  .graph .field input { padding: 0 6px; font-size: 14px; }
+}

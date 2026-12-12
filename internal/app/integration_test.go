@@ -45,6 +45,34 @@ func TestRealRepository(t *testing.T) {
 	}
 
 	period := domain.Period{From: time.Now().AddDate(-5, 0, 0), To: time.Now()}
+	graph, err := a.Graph(ctx, p.ID, period, GraphFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := len(graph.Files)
+	for _, author := range graph.Authors {
+		if author.Visible {
+			count++
+		}
+	}
+	if len(graph.Files) == 0 || count > 100 {
+		t.Fatalf("граф: файлов %d, узлов %d", len(graph.Files), count)
+	}
+	for _, file := range graph.Files {
+		seen := map[int64]bool{}
+		total := 0
+		for _, edge := range file.Edges {
+			if seen[edge.Author] || edge.Commits <= 0 {
+				t.Fatalf("некорректная связь %s: %+v", file.Path, edge)
+			}
+			seen[edge.Author] = true
+			total += edge.Commits
+		}
+		if !seen[graph.Focus] || total != file.Commits {
+			t.Fatalf("несогласованные связи файла %s", file.Path)
+		}
+	}
+	t.Logf("граф: %d узлов, %d файлов из %d, общих за период %d", count, len(graph.Files), graph.Matches, graph.Shared)
 	d, err := a.Analyze(ctx, p.ID, period, Scope{})
 	if err != nil {
 		t.Fatal(err)

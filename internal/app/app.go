@@ -325,7 +325,7 @@ func (a *App) syncGit(ctx context.Context, p domain.Project, res *SyncResult) (s
 	if err != nil {
 		return "", err
 	}
-	known, err := a.Store.KnownSHAs(ctx, p.ID)
+	known, err := a.Store.SyncIndex(ctx, p.ID)
 	if err != nil {
 		return "", err
 	}
@@ -338,7 +338,12 @@ func (a *App) syncGit(ctx context.Context, p domain.Project, res *SyncResult) (s
 	if err := a.Store.SyncCommits(ctx, p.ID, parsed.Commits, parsed.Unreachable); err != nil {
 		return "", err
 	}
-	res.NewCommits, res.Skipped, res.Truncated = len(parsed.Commits), parsed.Skipped, parsed.Truncated
+	for _, c := range parsed.Commits {
+		if !c.RefreshPaths {
+			res.NewCommits++
+		}
+	}
+	res.Skipped, res.Truncated = parsed.Skipped, parsed.Truncated
 	return parsed.HeadSHA, nil
 }
 
