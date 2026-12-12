@@ -170,6 +170,9 @@ func (a *App) LoadReport(ctx context.Context, id int64) (*report.Data, domain.St
 	if err := json.Unmarshal(r.Payload, &d); err != nil {
 		return nil, r, fmt.Errorf("отчёт %d повреждён: %w", id, err)
 	}
+	if d.Quality != nil && d.Quality.Maximum != 100 {
+		d.Quality = analysis.QualityFromFactors(d.Quality.Factors)
+	}
 	return &d, r, nil
 }
 

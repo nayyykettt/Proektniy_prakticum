@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/gitparse"
 	"teampulse/internal/metrics"
 )
 
@@ -26,12 +27,14 @@ type GraphEdge struct {
 	Partial bool  `json:"partial,omitempty"`
 }
 type GraphFile struct {
-	Path     string       `json:"path"`
-	Last     time.Time    `json:"last"`
-	Commits  int          `json:"commits"`
-	Edges    []*GraphEdge `json:"edges"`
-	byAuthor map[int64]*GraphEdge
-	lastSHA  string
+	Path       string       `json:"path"`
+	Last       time.Time    `json:"last"`
+	Commits    int          `json:"commits"`
+	Edges      []*GraphEdge `json:"edges"`
+	byAuthor   map[int64]*GraphEdge
+	LastSHA    string `json:"last_sha"`
+	LastAuthor int64  `json:"last_author"`
+	LastPath   string `json:"last_path"`
 }
 type Graph struct {
 	Focus   int64          `json:"focus"`
@@ -106,13 +109,13 @@ func (a *App) Graph(ctx context.Context, id int64, p domain.Period, q GraphFilte
 			} else {
 				active[f.Path] = file
 			}
-			if d == nil || f.Excluded || file.lastSHA == c.SHA {
+			if d == nil || f.Excluded || file.LastSHA == c.SHA {
 				continue
 			}
 			if file.Commits == 0 {
 				files = append(files, file)
 			}
-			file.lastSHA = c.SHA
+			file.LastSHA, file.LastAuthor, file.LastPath = c.SHA, d.ID, f.Path
 			file.Last = c.AuthoredAt
 			file.Commits++
 			edge := file.byAuthor[d.ID]
@@ -194,4 +197,18 @@ func (a *App) Graph(ctx context.Context, id int64, p domain.Period, q GraphFilte
 		d.Visible = visible[d.ID]
 	}
 	return g, nil
+}
+
+func (a *App) GraphPreview(ctx context.Context, id int64, sha, path string) (gitparse.Preview, error) {
+	f, message, err := a.Store.GraphChange(ctx, id, sha, path)
+	if err != nil {
+		return gitparse.Preview{}, err
+	}
+	p, err := a.Store.GetProject(ctx, id)
+	if err != nil {
+		return gitparse.Preview{}, err
+	}
+	preview := gitparse.FilePreview(ctx, p.RepoURL, a.repoDir(id), a.Cfg.AllowLocalRepos, sha, f)
+	preview.Message = message
+	return preview, nil
 }

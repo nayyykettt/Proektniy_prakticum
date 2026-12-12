@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
+	"teampulse/internal/gitparse"
 	"testing"
 	"time"
 
@@ -35,6 +37,11 @@ func TestGraphHistory(t *testing.T) {
 	}
 	commit(2, "Bob", nil)
 	commit(3, "Bob", map[string]string{"new.go": "three\n"})
+	commit(4, "Alice", map[string]string{"new.go": "later\n", "asset.bin": "\x00abc", "large.txt": strings.Repeat("x", 270000)})
+	if _, err := wt.Remove("solo.go"); err != nil {
+		t.Fatal(err)
+	}
+	commit(5, "Bob", nil)
 	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "graph", RepoURL: repo.Dir})
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +72,46 @@ func TestGraphHistory(t *testing.T) {
 	f := g.Files[0]
 	if f.Path != "new.go" || len(f.Edges) != 2 || f.Commits != 3 || f.Edges[0].Commits != 2 || f.Edges[0].Added != 1 || f.Edges[0].Deleted != 1 {
 		t.Fatalf("file %+v", f)
+	}
+	if f.LastAuthor != g.Authors[0].ID || f.LastSHA == "" || f.LastPath != "new.go" {
+		t.Fatalf("last change %+v", f)
+	}
+	previewURL := func(sha, name string) string {
+		return "/api" + path + "/file?sha=" + sha + "&path=" + url.QueryEscape(name)
+	}
+	preview := func(file *app.GraphFile) gitparse.Preview {
+		t.Helper()
+		r, b := owner.get(previewURL(file.LastSHA, file.LastPath))
+		var out gitparse.Preview
+		if r.StatusCode != 200 || json.Unmarshal([]byte(b), &out) != nil {
+			t.Fatalf("preview %d %.100s", r.StatusCode, b)
+		}
+		return out
+	}
+	if v := preview(f); v.Content != "three\n" || v.Message != "change" || v.Changes != "- one\n+ three\n" {
+		t.Fatalf("historical version %+v", v)
+	}
+	if r, _ := other.get(previewURL(f.LastSHA, f.Path)); r.StatusCode != 404 {
+		t.Fatal("preview ownership")
+	}
+	if r, _ := owner.get(previewURL(f.LastSHA, "solo.go")); r.StatusCode != 404 {
+		t.Fatal("unrelated file")
+	}
+	_, body := owner.get("/api" + path + "?to=2024-01-05")
+	var latest app.Graph
+	if err := json.Unmarshal([]byte(body), &latest); err != nil {
+		t.Fatal(err)
+	}
+	statuses := map[string]string{"asset.bin": "binary", "large.txt": "truncated", "solo.go": "deleted", "new.go": "ok"}
+	for _, file := range latest.Files {
+		v := preview(file)
+		if v.Status != statuses[file.Path] {
+			t.Fatalf("%s: %s", file.Path, v.Status)
+		}
+		delete(statuses, file.Path)
+	}
+	if len(statuses) != 0 {
+		t.Fatal(statuses)
 	}
 	if get("mode=solo").Files[0].Path != "solo.go" || get("mode=shared").Matches != 1 || get("q=BOB").Matches != 1 || get("q=solo").Matches != 1 {
 		t.Fatal("filters")

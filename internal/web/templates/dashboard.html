@@ -61,8 +61,8 @@
     <div class="kpi-value"><span class="num-xl">{{.Points}}</span><span class="kpi-unit">из {{.Maximum}}</span></div>
     <details class="kpi-quality-details">
       <summary>Как рассчитано · {{len .Factors}} из 5</summary>
-      <dl>{{range .Factors}}<div><dt>{{.Title}} · до {{.Weight}} б.</dt><dd>{{.Value}}%</dd></div>{{end}}</dl>
-      <p>Доля каждого показателя умножается на его вес. Пропуски уменьшают максимум. Сравнивайте только одинаковые наборы показателей.</p>
+      <dl>{{range .Factors}}<div><dt>{{.Title}} · вес {{.Weight}}</dt><dd>{{.Value}}%</dd></div>{{end}}</dl>
+      <p>Умножаем каждый процент на его вес и делим сумму на общий вес доступных показателей. Сравнивайте только одинаковые наборы показателей.</p>
       <p>Коммитов в выборке — {{$s.Commits}}, влитых MR — {{$s.MRMerged}}, выпусков с полным окном — {{$d.Snapshot.Delivery.MatureChanges}}. Изменения тестов не подтверждают их успешное прохождение.</p>
     </details>
     {{else}}

@@ -12,8 +12,15 @@ func TestAssessQuality(t *testing.T) {
 	if score := AssessQuality(metrics.Summary{}); score != nil {
 		t.Fatalf("без данных оценка должна отсутствовать: %+v", score)
 	}
+	git := metrics.Summary{TestRatio: f(80), LargeCommitShare: f(10), IssueLinkShare: f(60)}
+	if got := AssessQuality(git); got.Points != 80 || got.Maximum != 100 || len(got.Factors) != 3 {
+		t.Fatalf("только Git: %+v", got)
+	}
+	if got := AssessQuality(metrics.Summary{TestRatio: f(83.6)}); got.Points != 84 || got.Maximum != 100 {
+		t.Fatalf("округление после нормализации: %+v", got)
+	}
 	s := metrics.Summary{TestRatio: f(80), ReviewCoverage: f(60), MessageQuality: f(100), ReworkRate: f(20), LargeCommitShare: f(10), IssueLinkShare: f(0)}
-	if got := AssessQuality(s); got.Points != 39 || got.Maximum != 60 || len(got.Factors) != 4 {
+	if got := AssessQuality(s); got.Points != 65 || got.Maximum != 100 || len(got.Factors) != 4 {
 		t.Fatalf("без выпусков: %+v", got)
 	}
 	s.Regression14Share = f(25)
@@ -26,10 +33,10 @@ func TestAssessQuality(t *testing.T) {
 		t.Fatalf("косвенные показатели изменили итог: %+v", got)
 	}
 	s.ReviewCoverage = nil
-	if got := AssessQuality(s); got.Points != 51 || got.Maximum != 70 {
+	if got := AssessQuality(s); got.Points != 73 || got.Maximum != 100 {
 		t.Fatalf("нет данных о ревью: %+v", got)
 	}
-	if got := AssessQuality(metrics.Summary{TestRatio: f(0)}); got.Points != 0 || got.Maximum != 15 {
+	if got := AssessQuality(metrics.Summary{TestRatio: f(0)}); got.Points != 0 || got.Maximum != 100 {
 		t.Fatalf("нулевое значение: %+v", got)
 	}
 }
