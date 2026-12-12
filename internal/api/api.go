@@ -38,6 +38,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("DELETE /api/projects/{id}", h.deleteProject)
 	route("POST /api/projects/{id}/sync", h.sync)
 
+	route("GET /api/projects/{id}/graph", h.graph)
 	route("GET /api/projects/{id}/board", h.board)
 	route("GET /api/projects/{id}/delivery", h.delivery)
 	route("PUT /api/projects/{id}/delivery/{kind}", h.recordDelivery)
@@ -498,4 +499,39 @@ func ServeReport(w http.ResponseWriter, r *http.Request, a *app.App, rid int64, 
 
 func (h *Handler) definitions(w http.ResponseWriter, _ *http.Request) {
 	httpx.JSON(w, http.StatusOK, metrics.Definitions)
+}
+
+func (h *Handler) graph(w http.ResponseWriter, r *http.Request) {
+	id, err := PathID(r, "id")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	q := r.URL.Query()
+	p, err := app.ParsePeriod(q.Get("from"), q.Get("to"), time.Now().UTC())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	filter := app.GraphFilter{Mode: q.Get("mode"), Search: q.Get("q"), Limit: 100}
+	if s := q.Get("author"); s != "" {
+		filter.Author, err = strconv.ParseInt(s, 10, 64)
+		if err != nil || filter.Author <= 0 {
+			h.fail(w, fmt.Errorf("%w: некорректный автор", domain.ErrInvalid))
+			return
+		}
+	}
+	if s := q.Get("limit"); s != "" {
+		filter.Limit, err = strconv.Atoi(s)
+		if err != nil {
+			h.fail(w, fmt.Errorf("%w: некорректный лимит", domain.ErrInvalid))
+			return
+		}
+	}
+	graph, err := h.App.Graph(r.Context(), id, p, filter)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, graph)
 }

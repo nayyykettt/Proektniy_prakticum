@@ -67,15 +67,19 @@ type Author struct {
 
 // FileChange — изменение одного файла в коммите.
 type FileChange struct {
-	Path      string `json:"path"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	IsTest    bool   `json:"is_test"`
-	Excluded  bool   `json:"excluded"` // vendor, lock-файлы, сгенерированный код
+	PreviousPath string `json:"previous_path,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Binary       bool   `json:"binary,omitempty"`
+	Path         string `json:"path"`
+	Additions    int    `json:"additions"`
+	Deletions    int    `json:"deletions"`
+	IsTest       bool   `json:"is_test"`
+	Excluded     bool   `json:"excluded"` // vendor, lock-файлы, сгенерированный код
 }
 
 // Commit — коммит; Additions/Deletions считаются только по неисключённым файлам.
 type Commit struct {
+	RefreshPaths bool         `json:"-"`
 	SHA          string       `json:"sha"`
 	ProjectID    int64        `json:"-"`
 	AuthorID     int64        `json:"author_id"`

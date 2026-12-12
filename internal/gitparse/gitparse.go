@@ -147,8 +147,9 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 			return err
 		}
 		sha := c.Hash.String()
-		if opt.Known[sha] {
-			delete(res.Unreachable, sha)
+		indexed, existing := opt.Known[sha]
+		delete(res.Unreachable, sha)
+		if indexed {
 			return nil
 		}
 		if opt.MaxCommits > 0 && len(res.Commits) >= opt.MaxCommits {
@@ -167,7 +168,7 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 		}
 		_, offset := when.Zone()
 		dc := domain.Commit{
-			SHA:         sha,
+			SHA: sha, RefreshPaths: existing,
 			AuthorName:  clean(c.Author.Name),
 			AuthorEmail: strings.ToLower(clean(c.Author.Email)),
 			AuthoredAt:  when.UTC(),
@@ -180,17 +181,55 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 		}
 		// У merge-коммитов diff повторяет уже учтённые изменения — не считаем.
 		if !dc.IsMerge {
-			stats, err := c.StatsContext(ctx)
+			tree, err := c.Tree()
+			if err != nil {
+				return err
+			}
+			parent := &object.Tree{}
+			if c.NumParents() > 0 {
+				prev, err := c.Parent(0)
+				if err != nil {
+					return err
+				}
+				parent, err = prev.Tree()
+				if err != nil {
+					return err
+				}
+			}
+			patch, err := parent.PatchContext(ctx, tree)
 			if err != nil {
 				return fmt.Errorf("статистика коммита %s: %w", sha[:8], err)
 			}
-			for _, s := range stats {
-				f := domain.FileChange{
-					Path:      clean(s.Name),
-					Additions: s.Addition,
-					Deletions: s.Deletion,
-					IsTest:    IsTest(s.Name),
-					Excluded:  opt.Classifier.Excluded(s.Name),
+			stats := patch.Stats()
+			for _, fp := range patch.FilePatches() {
+				from, to := fp.Files()
+				if from == nil && to == nil {
+					continue
+				}
+				f := domain.FileChange{Binary: fp.IsBinary()}
+				if to != nil {
+					f.Path = to.Path()
+				} else {
+					f.Path = from.Path()
+					f.Kind = "delete"
+				}
+				if from == nil {
+					f.Kind = "add"
+				} else if from.Path() != f.Path {
+					f.PreviousPath = from.Path()
+					// При переносе неизменённого объекта число изменённых строк точно равно нулю.
+					if from.Hash() == to.Hash() {
+						f.Binary = false
+					}
+				}
+				f.Path = strings.ToValidUTF8(f.Path, "�")
+				f.PreviousPath = strings.ToValidUTF8(f.PreviousPath, "�")
+				f.Excluded = opt.Classifier.Excluded(f.Path)
+				f.IsTest = IsTest(f.Path)
+				// go-git пропускает патчи без строк в Stats (включая чистые переименования).
+				if len(fp.Chunks()) > 0 {
+					f.Additions, f.Deletions = stats[0].Addition, stats[0].Deletion
+					stats = stats[1:]
 				}
 				dc.Files = append(dc.Files, f)
 				if !f.Excluded {
