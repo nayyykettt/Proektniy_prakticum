@@ -3,44 +3,45 @@ package domain
 import "time"
 
 type AcceptedTask struct {
-	CardID           int64
-	AuthorID         int64
-	Title            string
-	Type             string
-	Size             string
-	StartedAt        *time.Time
-	AcceptedAt       time.Time
-	EffortVerifiedAt *time.Time
-	Work             []TaskWork
+	IssueIID         int        `json:"issue_iid"`
+	CardID           int64      `json:"card_id"`
+	AuthorID         int64      `json:"author_id"`
+	Title            string     `json:"title"`
+	Type             string     `json:"type"`
+	Size             string     `json:"size"`
+	StartedAt        *time.Time `json:"started_at"`
+	AcceptedAt       time.Time  `json:"accepted_at"`
+	EffortVerifiedAt *time.Time `json:"effort_verified_at"`
+	Work             []TaskWork `json:"work"`
 }
 
 // TaskWork records actual development, review or fixes by one person on a task.
 type TaskWork struct {
-	AuthorID  int64
-	StartedAt time.Time
-	EndedAt   time.Time
+	AuthorID  int64     `json:"author_id"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
 }
 
 type DeliveryReview struct {
-	Ref        string
-	AuthorID   int64
-	ReadyAt    time.Time
-	ReviewedAt *time.Time
-	ReviewerID int64
+	Ref        string     `json:"ref"`
+	AuthorID   int64      `json:"author_id"`
+	ReadyAt    time.Time  `json:"ready_at"`
+	ReviewedAt *time.Time `json:"reviewed_at"`
+	ReviewerID int64      `json:"reviewer_id"`
 }
 
 type ReleasedChange struct {
-	Ref          string
-	AuthorID     int64
-	ReleasedAt   time.Time
-	IncidentAt   *time.Time
-	IncidentKind string
+	Ref          string     `json:"ref"`
+	AuthorID     int64      `json:"author_id"`
+	ReleasedAt   time.Time  `json:"released_at"`
+	IncidentAt   *time.Time `json:"incident_at"`
+	IncidentKind string     `json:"incident_kind"`
 }
 
 type DeliveryData struct {
-	TrackedFrom time.Time
-	ObservedAt  time.Time
-	Tasks       []AcceptedTask
-	Reviews     []DeliveryReview
-	Changes     []ReleasedChange
+	TrackedFrom time.Time        `json:"tracked_from"`
+	ObservedAt  time.Time        `json:"observed_at"`
+	Tasks       []AcceptedTask   `json:"tasks"`
+	Reviews     []DeliveryReview `json:"reviews"`
+	Changes     []ReleasedChange `json:"changes"`
 }

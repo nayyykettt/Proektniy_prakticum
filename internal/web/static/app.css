@@ -261,7 +261,9 @@ label.inline select { min-width: 180px; }
 .kpi-quality-details dl { margin: 12px 0 8px; }
 .kpi-quality-details dl div { display: flex; justify-content: space-between; gap: 8px; }
 .kpi-quality-details dd { margin: 0; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .kpi-quality:has(details[open]) { grid-column: 1 / -1; } }
+.kpi-quality:has(details[open]) { grid-column: 1 / -1; background: #076da6; }
+.kpi-quality-details[open] { max-width: 72ch; }
+.kpi-quality-details p + p { margin-top: 8px; }
 .improved { color: var(--ink); }
 .worsened { color: var(--danger); }
 

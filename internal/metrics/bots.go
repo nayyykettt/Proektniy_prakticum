@@ -28,23 +28,43 @@ func WithoutBots(ds *domain.Dataset) *domain.Dataset {
 			bots[id] = true
 		}
 	}
-	if len(bots) == 0 {
-		return ds
-	}
+
 	out := *ds
-	out.Commits, out.MergeRequests = nil, nil
-	for _, c := range ds.Commits {
-		if !bots[c.AuthorID] {
-			out.Commits = append(out.Commits, c)
+	out.MergeRequests = nil
+	if len(bots) > 0 {
+		out.Commits = make([]domain.Commit, 0, len(ds.Commits))
+		for _, c := range ds.Commits {
+			if !bots[c.AuthorID] {
+				out.Commits = append(out.Commits, c)
+			}
+		}
+		out.BoardAwards = nil
+		for _, award := range ds.BoardAwards {
+			if !bots[award.AuthorID] {
+				out.BoardAwards = append(out.BoardAwards, award)
+			}
+		}
+	}
+	out.Issues = nil
+	for _, issue := range ds.Issues {
+		if !bots[issue.AssigneeID] && !IsBot(domain.Author{Login: issue.AssigneeLogin}) {
+			out.Issues = append(out.Issues, issue)
 		}
 	}
 	for _, mr := range ds.MergeRequests {
 		if bots[mr.AuthorID] {
 			continue
 		}
+		// Время из API могло относиться к боту или к автору после объединения.
+		mr.FirstReviewAt = nil
+		mr.Comments = 0
 		reviews := mr.Reviews[:0:0]
 		for _, r := range mr.Reviews {
-			if !bots[r.AuthorID] {
+			if !bots[r.AuthorID] && r.AuthorID != mr.AuthorID && !r.At.Before(mr.CreatedAt) {
+				if mr.FirstReviewAt == nil || r.At.Before(*mr.FirstReviewAt) {
+					mr.FirstReviewAt = &r.At
+				}
+				mr.Comments += r.Comments
 				reviews = append(reviews, r)
 			}
 		}

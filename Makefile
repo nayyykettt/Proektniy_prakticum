@@ -11,7 +11,7 @@ test:           ## Модульные и HTTP-тесты
 	go test -race ./...
 
 test-integration: ## Сценарий с реальным публичным репозиторием (нужен интернет)
-	go test -tags integration -run TestRealRepository -v ./internal/app/
+	go test -tags integration -run 'TestReal(Repository|T1Code)' -v ./internal/app/
 
 cover:          ## Покрытие тестами
 	go test -coverprofile=coverage.out ./...

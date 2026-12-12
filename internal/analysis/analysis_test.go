@@ -12,17 +12,25 @@ func TestAssessQuality(t *testing.T) {
 	if score := AssessQuality(metrics.Summary{}); score != nil {
 		t.Fatalf("без данных оценка должна отсутствовать: %+v", score)
 	}
-	withReview := metrics.Summary{TestRatio: f(80), ReviewCoverage: f(60), MessageQuality: f(100),
-		ReworkRate: f(20), LargeCommitShare: f(10), IssueLinkShare: f(0)}
-	if score := AssessQuality(withReview); score.Points != 75 || len(score.Factors) != 6 {
-		t.Fatalf("ожидается 75 по шести метрикам: %+v", score)
+	s := metrics.Summary{TestRatio: f(80), ReviewCoverage: f(60), MessageQuality: f(100), ReworkRate: f(20), LargeCommitShare: f(10), IssueLinkShare: f(0)}
+	if got := AssessQuality(s); got.Points != 39 || got.Maximum != 60 || len(got.Factors) != 4 {
+		t.Fatalf("без выпусков: %+v", got)
 	}
-	withReview.ReviewCoverage = nil
-	if score := AssessQuality(withReview); score.Points != 80 || len(score.Factors) != 5 {
-		t.Fatalf("без MR веса должны быть пересчитаны, ожидается 80: %+v", score)
+	s.Regression14Share = f(25)
+	if got := AssessQuality(s); got.Points != 69 || got.Maximum != 100 {
+		t.Fatalf("с учётом выпусков: %+v", got)
 	}
-	if score := AssessQuality(metrics.Summary{TestRatio: f(0), ReworkRate: f(100)}); score.Points != 0 {
-		t.Fatalf("нулевая оценка при наличии данных: %+v", score)
+	s.MessageQuality = f(0)
+	s.ReworkRate = f(100)
+	if got := AssessQuality(s); got.Points != 69 {
+		t.Fatalf("косвенные показатели изменили итог: %+v", got)
+	}
+	s.ReviewCoverage = nil
+	if got := AssessQuality(s); got.Points != 51 || got.Maximum != 70 {
+		t.Fatalf("нет данных о ревью: %+v", got)
+	}
+	if got := AssessQuality(metrics.Summary{TestRatio: f(0)}); got.Points != 0 || got.Maximum != 15 {
+		t.Fatalf("нулевое значение: %+v", got)
 	}
 }
 
@@ -74,5 +82,22 @@ func TestRecommend(t *testing.T) {
 	empty := Recommend(metrics.Snapshot{}, nil)
 	if len(empty) != 1 || empty[0].Metric != "commits" {
 		t.Fatalf("пустой период: %+v", empty)
+	}
+}
+
+func TestActivityWithoutCommits(t *testing.T) {
+	for i, s := range []metrics.Snapshot{
+		{Summary: metrics.Summary{ReviewsGiven: 1}},
+		{Summary: metrics.Summary{MROpened: 1}},
+		{Summary: metrics.Summary{IssuesOpened: 1}},
+		{Delivery: metrics.DeliveryCoverage{AcceptedCount: 1}},
+		{Delivery: metrics.DeliveryCoverage{ReviewsReady: 1}},
+		{Delivery: metrics.DeliveryCoverage{PendingChanges: 1}},
+	} {
+		for _, r := range Recommend(s, nil) {
+			if r.Title == "Нет активности за период" {
+				t.Errorf("не распознана активность %d", i)
+			}
+		}
 	}
 }

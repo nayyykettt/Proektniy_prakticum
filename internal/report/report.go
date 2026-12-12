@@ -32,6 +32,7 @@ type Data struct {
 	GeneratedAt      time.Time                 `json:"generated_at"`
 	DeliveryRoster   []string                  `json:"delivery_roster,omitempty"`
 	PreviousDelivery metrics.DeliveryCoverage  `json:"previous_delivery"`
+	Quality          *analysis.QualityScore    `json:"quality,omitempty"`
 	Snapshot         metrics.Snapshot          `json:"snapshot"`
 	Trends           []analysis.Trend          `json:"trends"`
 	Recommendations  []analysis.Recommendation `json:"recommendations"`
@@ -65,8 +66,8 @@ var funcs = map[string]any{
 	"signed":   func(v int) string { return fmt.Sprintf("%+d", v) },
 	"delta":    Delta,
 	"bars":     bars,
-	"quality":  analysis.AssessQuality,
-	"add":      func(a, b int) int { return a + b },
+
+	"add": func(a, b int) int { return a + b },
 	"deliveryMetric": func(key string) bool {
 		d, ok := metrics.DefinitionByKey(key)
 		return ok && d.Group == metrics.DeliveryGroup
@@ -124,6 +125,15 @@ func renderCSV(w io.Writer, d *Data) error {
 		{"Отчёт TeamPulse", csvText(d.Project.Name), csvText(d.Scope), d.Period.From.Format("2006-01-02"), d.Period.To.Add(-time.Second).Format("2006-01-02")},
 		{},
 		{"Метрика", "Значение", "Ед.", "Прошлый период", "Изменение, %", "Оценка"},
+	}
+	if d.Project.SyncStatus == domain.SyncPartial {
+		rows = append(rows, []string{"Синхронизация неполная. Часть истории или данных Т1 Код может отсутствовать."})
+	}
+	if q := d.Quality; q != nil {
+		rows = append(rows, []string{"Индекс качества", itoa(q.Points), "из " + itoa(q.Maximum)})
+		for _, factor := range q.Factors {
+			rows = append(rows, []string{factor.Title, Num(&factor.Value), "%", "вес до " + itoa(factor.Weight) + " баллов"})
+		}
 	}
 	for _, t := range d.Trends {
 		rows = append(rows, []string{csvText(t.Title), Num(t.Current), csvText(t.Unit), Num(t.Previous), Num(t.DeltaPct), VerdictText(t.Verdict)})

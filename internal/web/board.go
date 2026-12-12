@@ -18,6 +18,8 @@ import (
 type boardView struct {
 	Base
 	Board       domain.Board
+	Available   map[int]domain.Issue
+	Linked      map[int]domain.Issue
 	Developers  []domain.Author
 	AuthorNames map[int64]string
 	Awards      map[int64]*domain.BoardAward
@@ -64,6 +66,26 @@ func (h *Handler) loadBoard(w http.ResponseWriter, r *http.Request) (boardView, 
 			v.Developers = append(v.Developers, a)
 		}
 	}
+	if p.Provider == domain.ProviderT1Code {
+		issues, err := h.App.Store.BoardIssues(r.Context(), p.ID)
+		if err != nil {
+			h.fail(w, r, err)
+			return v, false
+		}
+		v.Available = map[int]domain.Issue{}
+		v.Linked = map[int]domain.Issue{}
+		for _, issue := range issues {
+			v.Available[issue.IID] = issue
+		}
+		for _, col := range b.Columns {
+			for _, card := range col.Cards {
+				if issue, ok := v.Available[card.IssueIID]; ok {
+					v.Linked[issue.IID] = issue
+					delete(v.Available, issue.IID)
+				}
+			}
+		}
+	}
 	for i := range awards {
 		v.Awards[awards[i].CardID] = &awards[i]
 	}
@@ -99,7 +121,12 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 	if i := v.Board.ColumnIndex(domain.BoardInProgressColumnID); i >= 0 {
 		workCount = len(v.Board.Columns[i].Cards)
 	}
-	anchor, err := applyBoardChange(&v.Board, r.PostForm)
+	var anchor string
+	if action == "issue-link" {
+		anchor, err = v.linkIssue(r.PostForm)
+	} else {
+		anchor, err = applyBoardChange(&v.Board, r.PostForm)
+	}
 	var award *domain.BoardAward
 	var accepted *domain.AcceptedTask
 	cardID, _ := strconv.ParseInt(strings.TrimPrefix(anchor, "#card-"), 10, 64)
@@ -126,15 +153,7 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && action == "card-close" {
 		authorID, _ := strconv.ParseInt(r.PostForm.Get("author"), 10, 64)
-		award, err = closeBoardCard(&v.Board, cardID, authorID, v.Developers, now)
-		if err == nil {
-			col, row := v.Board.CardIndex(cardID)
-			card := v.Board.Columns[col].Cards[row]
-			accepted = &domain.AcceptedTask{
-				CardID: cardID, AuthorID: authorID, Title: card.Title, Type: card.Type,
-				Size: card.Size, StartedAt: card.StartedAt, AcceptedAt: now,
-			}
-		}
+		award, accepted, err = v.Board.Accept(cardID, authorID, v.Developers, now)
 		message = "board_closed"
 		if award != nil {
 			message = "board_awarded"
@@ -263,7 +282,8 @@ func changeBoardCard(b *domain.Board, action string, columnID int64, card domain
 	}
 	previous := b.Columns[from].Cards[i]
 	card.Closed, card.Points, card.StartedAt = previous.Closed, previous.Points, previous.StartedAt
-	if !card.Closed {
+	card.IssueIID = previous.IssueIID
+	if !card.Closed && card.IssueIID == 0 {
 		points, err := boardCardPrice(price, previous.Points)
 		if err != nil {
 			return "", err
@@ -290,21 +310,39 @@ func boardCardPrice(value string, current int) (int, error) {
 	return points, nil
 }
 
-func closeBoardCard(b *domain.Board, cardID, authorID int64, developers []domain.Author, now time.Time) (*domain.BoardAward, error) {
-	col, row := b.CardIndex(cardID)
-	if col < 0 {
-		return nil, domain.ErrNotFound
+// linkIssue связывает исходную задачу с одной карточкой. Приёмка остаётся
+// отдельным событием поставки, единственный источник баллов — Т1 Код.
+func (v *boardView) linkIssue(form url.Values) (string, error) {
+	iid, err := strconv.Atoi(form.Get("issue"))
+	issue, ok := v.Available[iid]
+	if err != nil || iid <= 0 || !ok {
+		return "", fmt.Errorf("%w: выберите доступную задачу Т1 Код", domain.ErrInvalid)
 	}
-	card := &b.Columns[col].Cards[row]
-	if card.Closed {
-		return nil, fmt.Errorf("%w: задание уже закрыто", domain.ErrConflict)
+	b := &v.Board
+	if form.Get("card") != "" {
+		id, err := strconv.ParseInt(form.Get("card"), 10, 64)
+		col, row := b.CardIndex(id)
+		if err != nil || col < 0 {
+			return "", domain.ErrNotFound
+		}
+		card := &b.Columns[col].Cards[row]
+		if card.Closed || card.IssueIID != 0 {
+			return "", fmt.Errorf("%w: карточка уже принята или связана", domain.ErrConflict)
+		}
+		card.IssueIID = iid
+		card.Points = 0
+		return fmt.Sprintf("#card-%d", id), nil
 	}
-	if (card.Points > 0 || authorID != 0) && !slices.ContainsFunc(developers, func(a domain.Author) bool { return a.ID == authorID }) {
-		return nil, fmt.Errorf("%w: выберите разработчика для начисления баллов", domain.ErrInvalid)
+	if len(b.Columns) == 0 {
+		return "", fmt.Errorf("%w: сначала добавьте столбец", domain.ErrInvalid)
 	}
-	card.Closed = true
-	if card.Points == 0 {
-		return nil, nil
+	title := []rune(strings.TrimSpace(issue.Title))
+	if len(title) > 120 {
+		title = title[:120]
 	}
-	return &domain.BoardAward{CardID: card.ID, AuthorID: authorID, Points: card.Points, Title: card.Title, ClosedAt: now}, nil
+	if len(title) == 0 {
+		title = []rune(fmt.Sprintf("Т1 Код #%d", iid))
+	}
+	card := domain.BoardCard{IssueIID: iid, Title: string(title)}
+	return changeBoardCard(b, "card-add", b.Columns[0].ID, card, "0")
 }

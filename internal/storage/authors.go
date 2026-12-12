@@ -8,11 +8,11 @@ import (
 	"strings"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/metrics"
 )
 
-// resolveAuthor находит автора по любой из известных идентичностей
-// (email → логин → имя) или создаёт нового, дописывая недостающие алиасы.
-// Так коммит из Git (email) и MR из Т1 Код (логин) попадают к одному человеку.
+// resolveAuthor связывает разные источники по имени только при единственном
+// кандидате без конфликтующего email или логина. Явные алиасы имеют приоритет.
 func resolveAuthor(ctx context.Context, tx *sql.Tx, projectID int64, name, email, login string) (int64, error) {
 	name = strings.TrimSpace(name)
 	keys := []struct{ kind, value string }{
@@ -21,7 +21,7 @@ func resolveAuthor(ctx context.Context, tx *sql.Tx, projectID int64, name, email
 		{"name", strings.ToLower(name)},
 	}
 	var id int64
-	for _, k := range keys {
+	for _, k := range keys[:2] {
 		if k.value == "" {
 			continue
 		}
@@ -32,6 +32,21 @@ func resolveAuthor(ctx context.Context, tx *sql.Tx, projectID int64, name, email
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return 0, err
+		}
+	}
+	if id == 0 && name != "" {
+		var candidate domain.Author
+		err := tx.QueryRowContext(ctx, `SELECT min(a.id), a.name, a.email, a.login
+            FROM author_aliases x JOIN authors a ON a.id=x.author_id
+            WHERE x.project_id=? AND x.kind='name' AND x.value=?
+            HAVING count(*)=1`, projectID, keys[2].value).Scan(&candidate.ID, &candidate.Name, &candidate.Email, &candidate.Login)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		incoming := domain.Author{Name: name, Email: keys[0].value, Login: keys[1].value}
+		if err == nil && (incoming.Email == "" || candidate.Email == "") &&
+			(incoming.Login == "" || candidate.Login == "") && metrics.IsBot(candidate) == metrics.IsBot(incoming) {
+			id = candidate.ID
 		}
 	}
 	if id == 0 {

@@ -2,6 +2,12 @@
 
 {{.Scope}} · период {{date .Period.From}} — {{lastDay .Period.To}} · сформирован {{datetime .GeneratedAt}}
 
+{{if eq .Project.SyncStatus "partial"}}Синхронизация неполная. Часть истории или данных Т1 Код может отсутствовать.
+{{end}}
+{{with .Quality}}**Индекс качества** — {{.Points}} из {{.Maximum}}. Сравнивайте только одинаковые наборы показателей.
+{{range .Factors}}
+- {{.Title}} — {{.Value}}% (до {{.Weight}} б.){{end}}
+{{end}}
 ## Ключевые метрики
 
 | Метрика | Значение | Прошлый период | Изменение | Оценка |

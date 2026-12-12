@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"teampulse/internal/analysis"
 	"teampulse/internal/app"
 	"teampulse/internal/domain"
 	"teampulse/internal/httpx"
@@ -37,6 +38,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("DELETE /api/projects/{id}", h.deleteProject)
 	route("POST /api/projects/{id}/sync", h.sync)
 
+	route("GET /api/projects/{id}/board", h.board)
+	route("GET /api/projects/{id}/delivery", h.delivery)
+	route("PUT /api/projects/{id}/delivery/{kind}", h.recordDelivery)
 	route("GET /api/projects/{id}/metrics", h.metrics)
 	route("GET /api/projects/{id}/trends", h.trends)
 	route("GET /api/projects/{id}/recommendations", h.recommendations)
@@ -262,7 +266,10 @@ func (h *Handler) analyze(w http.ResponseWriter, r *http.Request, scope app.Scop
 
 func (h *Handler) metrics(w http.ResponseWriter, r *http.Request) {
 	if d, ok := h.analyze(w, r, app.Scope{}); ok {
-		httpx.JSON(w, http.StatusOK, d.Snapshot)
+		httpx.JSON(w, http.StatusOK, struct {
+			metrics.Snapshot
+			Quality *analysis.QualityScore `json:"quality"`
+		}{d.Snapshot, d.Quality})
 	}
 }
 

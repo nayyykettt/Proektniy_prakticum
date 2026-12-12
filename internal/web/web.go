@@ -558,7 +558,7 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 	v.Shared = shared
 	status := http.StatusOK
 	if !shared && authorID == 0 {
-		v.Quality = analysis.AssessQuality(d.Snapshot.Summary)
+		v.Quality = d.Quality
 		v.Scoring = draft
 		if draft == nil {
 			v.Scoring = newScoringForm(&d.Contribution.Policy)

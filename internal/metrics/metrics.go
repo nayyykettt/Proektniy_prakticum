@@ -135,6 +135,14 @@ type Snapshot struct {
 	HasProviderData bool             `json:"has_provider_data"`
 }
 
+// HasActivity учитывает работу с задачами и поставками даже без новых коммитов.
+func (s Snapshot) HasActivity() bool {
+	sm, d := s.Summary, s.Delivery
+	return sm.Commits > 0 || sm.MRMerged > 0 || sm.MROpened > 0 || sm.ReviewsGiven > 0 ||
+		sm.IssuesOpened > 0 || sm.IssuesClosed > 0 || len(s.Authors) > 0 ||
+		d.AcceptedCount > 0 || d.ReviewsReady > 0 || d.MatureChanges > 0 || d.PendingChanges > 0
+}
+
 // Filter ограничивает расчёт набором авторов (команда). nil — все авторы.
 type Filter map[int64]bool
 
@@ -157,7 +165,7 @@ func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapsho
 	computeProvider(ds, p, f, opt, &s, get)
 	owned := computeOwnership(ds, p, f, opt, &s)
 	s.Weekly = weekly(ds, p, f)
-	computeDelivery(ds, p, f, &s)
+	computeDelivery(ds, p, f, &s, get)
 	for _, award := range ds.BoardAwards {
 		if _, ok := ds.Authors[award.AuthorID]; ok && p.Contains(award.ClosedAt) && f.has(award.AuthorID) {
 			get(award.AuthorID)
@@ -190,6 +198,9 @@ func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapsho
 		if ai.Commits+ai.MRMerged != aj.Commits+aj.MRMerged {
 			return ai.Commits+ai.MRMerged > aj.Commits+aj.MRMerged
 		}
+		if ai.Name == aj.Name {
+			return ai.AuthorID < aj.AuthorID
+		}
 		return ai.Name < aj.Name
 	})
 	return s
@@ -215,8 +226,12 @@ func computeCommits(ds *domain.Dataset, p domain.Period, f Filter, opt Options, 
 	}
 	hot := map[string]*hs{}
 
+	since := p.From.Add(-opt.ReworkWindow)
 	for _, c := range ds.Commits { // по возрастанию времени
-		inScope := p.Contains(c.AuthoredAt) && f.has(c.AuthorID)
+		if !c.AuthoredAt.Before(p.To) || !f.has(c.AuthorID) || c.AuthoredAt.Before(since) {
+			continue
+		}
+		inScope := p.Contains(c.AuthoredAt)
 		if inScope && c.IsMerge {
 			s.Summary.MergeCommits++
 		}
@@ -427,6 +442,12 @@ func computeOwnership(ds *domain.Dataset, p domain.Period, f Filter, opt Options
 			if !c.AuthoredAt.Before(since) {
 				alive[fc.Path] = true
 			}
+		}
+	}
+	// Для живых путей учитываем и более ранний вклад, агрегированный в SQLite.
+	for _, old := range ds.EarlierChanges {
+		if alive[old.Path] && f.has(old.AuthorID) && !IsBot(ds.Authors[old.AuthorID]) {
+			lines[old.Path][old.AuthorID] += old.Lines
 		}
 	}
 	owned := map[int64]int{}

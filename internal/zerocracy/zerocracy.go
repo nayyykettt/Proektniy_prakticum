@@ -163,6 +163,9 @@ func Evaluate(ds *domain.Dataset, p domain.Period, f metrics.Filter, pol Policy)
 		if res.Scores[i].Points != res.Scores[j].Points {
 			return res.Scores[i].Points > res.Scores[j].Points
 		}
+		if res.Scores[i].Name == res.Scores[j].Name {
+			return res.Scores[i].AuthorID < res.Scores[j].AuthorID
+		}
 		return res.Scores[i].Name < res.Scores[j].Name
 	})
 	return res
@@ -205,7 +208,7 @@ type Suggestion struct {
 const (
 	expertiseWeight = 0.6
 	loadWeight      = 0.4
-	activeWindow    = 90 * 24 * time.Hour
+	ActiveWindow    = 90 * 24 * time.Hour
 )
 
 // Suggest подбирает исполнителей для открытых неназначенных задач:
@@ -219,7 +222,7 @@ func Suggest(ds *domain.Dataset, now time.Time, f metrics.Filter, limit int) []S
 		affinity[aid][token] += w
 	}
 	for _, c := range ds.Commits {
-		if c.IsMerge || now.Sub(c.AuthoredAt) > activeWindow || (f != nil && !f[c.AuthorID]) {
+		if c.IsMerge || now.Sub(c.AuthoredAt) > ActiveWindow || (f != nil && !f[c.AuthorID]) {
 			continue
 		}
 		for _, fc := range c.Files {

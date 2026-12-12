@@ -112,7 +112,7 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 	}
 	sm := s.Summary
 
-	if sm.Commits == 0 && sm.MRMerged == 0 {
+	if !s.HasActivity() {
 		add(Info, "commits", "Нет активности за период",
 			"Проверьте выбранный период, ветку проекта и дату последней синхронизации.")
 		return out
@@ -127,7 +127,7 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Дробите задачи на MR поменьше, договоритесь о SLA на ревью (например, 1 рабочий день), ограничьте число одновременно открытых MR (WIP-лимит).")
 	}
 	if v := sm.FirstReviewMedianH; v != nil && *v > 24 {
-		add(Warning, "first_review_median_h", fmt.Sprintf("Ревью начинается в среднем через %.0f ч", *v),
+		add(Warning, "first_review_median_h", fmt.Sprintf("Медиана ожидания ревью составляет %.0f ч", *v),
 			"Выделите слоты на ревью в течение дня и настройте уведомления/ротацию ревьюеров.")
 	}
 	if v := sm.LargeMRShare; v != nil && *v > 30 {
@@ -143,8 +143,8 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Добавьте в критерии «готово» наличие тестов на новую логику и проверку покрытия в CI.")
 	}
 	if v := sm.ReworkRate; v != nil && *v > 25 {
-		add(Warning, "rework_rate", fmt.Sprintf("Высокий rework: %.0f%% правок — переделка свежего кода", *v),
-			"Уточняйте требования до начала работы, чаще показывайте промежуточный результат, проверьте hotspots ниже.")
+		add(Warning, "rework_rate", fmt.Sprintf("Повторные изменения затрагивают %.0f%% строк", *v),
+			"Проверьте, связаны ли правки с плановым рефакторингом или с исправлением ошибок.")
 	}
 	offTotal := deref(sm.OffHoursShare) + deref(sm.WeekendShare)
 	if offTotal > 25 && sm.Commits >= 10 {
