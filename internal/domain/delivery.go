@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type AcceptedTask struct {
 	IssueIID         int        `json:"issue_iid"`
@@ -31,11 +34,16 @@ type DeliveryReview struct {
 }
 
 type ReleasedChange struct {
-	Ref          string     `json:"ref"`
-	AuthorID     int64      `json:"author_id"`
-	ReleasedAt   time.Time  `json:"released_at"`
-	IncidentAt   *time.Time `json:"incident_at"`
-	IncidentKind string     `json:"incident_kind"`
+	Evidence *ReleaseEvidence `json:"evidence,omitempty"`
+	// GitMode is resolved by exact commit SHA.
+	GitMode string `json:"-"`
+	// Derived from the review journal, including reviews before the reporting window.
+	PreReleaseReviewerID int64      `json:"-"`
+	Ref                  string     `json:"ref"`
+	AuthorID             int64      `json:"author_id"`
+	ReleasedAt           time.Time  `json:"released_at"`
+	IncidentAt           *time.Time `json:"incident_at"`
+	IncidentKind         string     `json:"incident_kind"`
 }
 
 type DeliveryData struct {
@@ -44,4 +52,56 @@ type DeliveryData struct {
 	Tasks       []AcceptedTask   `json:"tasks"`
 	Reviews     []DeliveryReview `json:"reviews"`
 	Changes     []ReleasedChange `json:"changes"`
+}
+
+// ReleaseEvidence describes the released revision, without prompts or model output.
+// A missing object preserves metadata when a legacy client reports an incident.
+type ReleaseEvidence struct {
+	Tool          string `json:"tool,omitempty"`
+	Mode          string `json:"mode"`
+	Risk          string `json:"risk"`
+	Tests         string `json:"tests"`
+	Security      string `json:"security"`
+	ReviewMinutes *int   `json:"review_minutes,omitempty"`
+	FixMinutes    *int   `json:"fix_minutes,omitempty"`
+}
+
+func (e ReleaseEvidence) Valid() bool {
+	if e.Tool != "" && (AITools[e.Tool] == "" || (e.Mode != "agent" && e.Mode != "assisted")) {
+		return false
+	}
+	check := func(v string) bool { return v == "" || v == "passed" || v == "failed" || v == "skipped" }
+	minutes := func(v *int) bool { return v == nil || (*v >= 0 && *v <= 1000000) }
+	return (e.Mode == "" || e.Mode == "human" || e.Mode == "assisted" || e.Mode == "agent") &&
+		(e.Risk == "" || e.Risk == "standard" || e.Risk == "high") && check(e.Tests) && check(e.Security) && minutes(e.ReviewMinutes) && minutes(e.FixMinutes)
+}
+
+// AITools limits metadata to coarse categories rather than arbitrary session details.
+var AITools = map[string]string{
+	"codex": "Codex", "claude_code": "Claude Code", "copilot": "GitHub Copilot", "cursor": "Cursor",
+	"devin": "Devin", "gemini": "Gemini", "multiple": "Несколько", "other": "Другой",
+}
+
+// GitMode accepts one explicit declaration in the final trailer paragraph.
+func GitMode(message string) string {
+	message = strings.TrimSpace(strings.ReplaceAll(message, "\r\n", "\n"))
+	i := strings.LastIndex(message, "\n\n")
+	if i < 0 {
+		return ""
+	}
+	mode := ""
+	for _, line := range strings.Split(message[i+2:], "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || strings.ContainsAny(key, " \t") || key == "" {
+			return ""
+		}
+		if strings.EqualFold(key, "AI-Mode") {
+			v := strings.TrimSpace(value)
+			if mode != "" || v == "" || !(ReleaseEvidence{Mode: v}).Valid() {
+				return ""
+			}
+			mode = v
+		}
+	}
+	return mode
 }

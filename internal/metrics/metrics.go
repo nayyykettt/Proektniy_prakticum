@@ -124,15 +124,19 @@ type OwnerShare struct {
 
 // Snapshot — полный набор метрик за период.
 type Snapshot struct {
-	Delivery        DeliveryCoverage `json:"delivery"`
-	Period          domain.Period    `json:"period"`
-	Summary         Summary          `json:"summary"`
-	Authors         []AuthorStats    `json:"authors"`
-	Weekly          []WeekPoint      `json:"weekly"`
-	Heatmap         [7][24]int       `json:"heatmap"` // [понедельник..воскресенье][час]
-	Hotspots        []Hotspot        `json:"hotspots"`
-	Ownership       []OwnerShare     `json:"ownership"`
-	HasProviderData bool             `json:"has_provider_data"`
+	EligibleCommits    int              `json:"eligible_commits"`
+	CommitsWithTests   int              `json:"commits_with_tests"`
+	ReviewedMR         int              `json:"reviewed_mr"`
+	UnreviewedExamples []int            `json:"unreviewed_examples,omitempty"`
+	Delivery           DeliveryCoverage `json:"delivery"`
+	Period             domain.Period    `json:"period"`
+	Summary            Summary          `json:"summary"`
+	Authors            []AuthorStats    `json:"authors"`
+	Weekly             []WeekPoint      `json:"weekly"`
+	Heatmap            [7][24]int       `json:"heatmap"` // [понедельник..воскресенье][час]
+	Hotspots           []Hotspot        `json:"hotspots"`
+	Ownership          []OwnerShare     `json:"ownership"`
+	HasProviderData    bool             `json:"has_provider_data"`
 }
 
 // HasActivity учитывает работу с задачами и поставками даже без новых коммитов.
@@ -323,6 +327,7 @@ func computeCommits(ds *domain.Dataset, p domain.Period, f Filter, opt Options, 
 	sm.MedianCommitSize = median(sizes)
 	sm.LargeCommitShare = ratio(large, sm.Commits)
 	sm.ReworkRate = ratio(rework, lines)
+	s.EligibleCommits, s.CommitsWithTests = codeCommits, withTests
 	sm.TestRatio = ratio(withTests, codeCommits)
 	sm.MessageQuality = ratio(goodMsg, sm.Commits)
 	sm.IssueLinkShare = ratio(linked, sm.Commits)
@@ -349,7 +354,7 @@ func computeCommits(ds *domain.Dataset, p domain.Period, f Filter, opt Options, 
 
 func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options, s *Snapshot, get func(int64) *authorAcc) {
 	var lead, firstReview, mrSizes []float64
-	var large, reviewed int
+	var large int
 	sm := &s.Summary
 	for _, mr := range ds.MergeRequests {
 		if p.Contains(mr.CreatedAt) && f.has(mr.AuthorID) {
@@ -373,7 +378,9 @@ func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options,
 		a := get(mr.AuthorID)
 		a.leadTimes = append(a.leadTimes, lt)
 		if len(mr.Reviews) > 0 {
-			reviewed++
+			s.ReviewedMR++
+		} else if mr.IID > 0 && len(s.UnreviewedExamples) < 3 {
+			s.UnreviewedExamples = append(s.UnreviewedExamples, mr.IID)
 		}
 		if mr.Additions >= 0 {
 			size := mr.Additions + mr.Deletions
@@ -388,7 +395,7 @@ func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options,
 	sm.FirstReviewMedianH = median(firstReview)
 	sm.MedianMRSize = median(mrSizes)
 	sm.LargeMRShare = ratio(large, len(mrSizes))
-	sm.ReviewCoverage = ratio(reviewed, sm.MRMerged)
+	sm.ReviewCoverage = ratio(s.ReviewedMR, sm.MRMerged)
 
 	var cycle []float64
 	for _, is := range ds.Issues {

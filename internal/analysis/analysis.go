@@ -117,6 +117,12 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Проверьте выбранный период, ветку проекта и дату последней синхронизации.")
 		return out
 	}
+	if d := s.Delivery; d.Regressions+d.PendingIncidents > 0 {
+		add(Warning, "regression_14_share", fmt.Sprintf("Выпусков с регрессией или откатом — %d", d.Regressions+d.PendingIncidents), "Проверьте журнал поставки, включая незавершённые окна. Воспроизведите сбой и добавьте регрессионный тест.")
+	}
+	if v := sm.OldestUnansweredH; v != nil && *v >= 24 {
+		add(Warning, "oldest_unanswered_h", fmt.Sprintf("Самый старый запрос без ответа ждёт %.1f ч", *v), "Проверьте очередь в журнале поставки. Если запрос актуален, назначьте ответственного за ревью.")
+	}
 	if sm.BusFactor == 1 && sm.FilesTracked >= 10 && len(s.Ownership) > 0 {
 		o := s.Ownership[0]
 		add(Critical, "bus_factor", fmt.Sprintf("Bus factor = 1: %s владеет %.0f%% файлов", o.Name, o.Share),
@@ -135,8 +141,8 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Большие MR ревьюят поверхностно. Используйте feature flags и декомпозицию на независимые шаги.")
 	}
 	if v := sm.ReviewCoverage; v != nil && *v < 70 && sm.MRMerged >= 3 {
-		add(Warning, "review_coverage", fmt.Sprintf("Только %.0f%% MR прошли ревью", *v),
-			"Включите обязательный approve перед влитием в настройках защищённой ветки.")
+		add(Warning, "review_coverage", fmt.Sprintf("У %.0f%% MR есть комментарий до слияния", *v),
+			"Проверьте, где фиксируется одобрение и какие изменения требуют независимой проверки.")
 	}
 	if v := sm.TestRatio; v != nil && *v < 20 && sm.Commits >= 10 {
 		add(Warning, "test_ratio", fmt.Sprintf("Тесты затрагиваются лишь в %.0f%% коммитов", *v),

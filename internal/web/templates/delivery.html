@@ -80,13 +80,38 @@
   {{end}}
 </section>
 <section class="panel block" id="releases">
-  <h2 class="display-s">Регрессии в первые 14 дней</h2>
+  <h2 class="display-s">Выпуски, участие ИИ и регрессии за 14 дней</h2>
   <p class="note">Регистрируйте каждое изменение, выпущенное в эксплуатацию. При подтверждённой регрессии или откате укажите дату первого из этих событий.</p>
   <form method="post" class="board-form">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label class="field">Уникальный ID изменения<input name="ref" maxlength="200" value="{{.Change.Ref}}" placeholder="Например, SHA коммита" {{if .Change.Ref}}readonly{{end}} required></label>
     <label class="field">Ответственный<select name="author"><option value="">Не указан</option>{{range .Authors}}<option value="{{.ID}}" {{if eq .ID $.Change.AuthorID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
     <label class="field">Выпуск в эксплуатацию<input type="datetime-local" step="1" name="released" value="{{if not .Change.ReleasedAt.IsZero}}{{.Change.ReleasedAt.Format "2006-01-02T15:04:05"}}{{end}}" required></label>
+    <p class="note">Для связи с ревью укажите одинаковые ID и ответственного в обеих записях. Для автоматической разметки используйте полный SHA коммита с пометкой AI-Mode.</p>
+    <label class="field">Участие ИИ<select name="mode"><option value="">Нет данных</option>
+      <option value="human" {{if eq .Change.Evidence.Mode "human"}}selected{{end}}>Без ИИ</option>
+      <option value="assisted" {{if eq .Change.Evidence.Mode "assisted"}}selected{{end}}>Человек с ИИ</option>
+      <option value="agent" {{if eq .Change.Evidence.Mode "agent"}}selected{{end}}>Задача делегирована агенту</option>
+    </select></label>
+    <label class="field">Инструмент ИИ<select name="tool"><option value="">Нет данных</option>
+      {{range $key, $name := .AITools}}<option value="{{$key}}" {{if eq $.Change.Evidence.Tool $key}}selected{{end}}>{{$name}}</option>{{end}}
+    </select></label>
+    <label class="field">Риск изменения<select name="risk"><option value="">Нет данных</option>
+      <option value="standard" {{if eq .Change.Evidence.Risk "standard"}}selected{{end}}>Обычный</option>
+      <option value="high" {{if eq .Change.Evidence.Risk "high"}}selected{{end}}>Высокий</option>
+    </select></label>
+    <label class="field">Тесты до выпуска<select name="tests"><option value="">Нет данных</option>
+      <option value="passed" {{if eq .Change.Evidence.Tests "passed"}}selected{{end}}>Пройдены</option>
+      <option value="failed" {{if eq .Change.Evidence.Tests "failed"}}selected{{end}}>Ошибка</option>
+      <option value="skipped" {{if eq .Change.Evidence.Tests "skipped"}}selected{{end}}>Пропущены</option>
+    </select></label>
+    <label class="field">Проверки безопасности<select name="security"><option value="">Нет данных</option>
+      <option value="passed" {{if eq .Change.Evidence.Security "passed"}}selected{{end}}>Пройдены</option>
+      <option value="failed" {{if eq .Change.Evidence.Security "failed"}}selected{{end}}>Ошибка</option>
+      <option value="skipped" {{if eq .Change.Evidence.Security "skipped"}}selected{{end}}>Пропущены</option>
+    </select></label>
+    <label class="field">Ревью до выпуска, чел.-мин<input type="number" name="review_minutes" min="0" max="1000000" placeholder="Нет данных" value="{{with .Change.Evidence.ReviewMinutes}}{{.}}{{end}}"></label>
+    <label class="field">Исправления до выпуска, чел.-мин<input type="number" name="fix_minutes" min="0" max="1000000" placeholder="Нет данных" value="{{with .Change.Evidence.FixMinutes}}{{.}}{{end}}"></label>
     <label class="field">Дата инцидента<input type="datetime-local" step="1" name="incident" value="{{with .Change.IncidentAt}}{{.Format "2006-01-02T15:04:05"}}{{end}}"></label>
     <label class="field">Тип инцидента
       <select name="kind">

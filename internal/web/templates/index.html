@@ -62,7 +62,7 @@
         <label class="field">Адрес инстанса <input class="mono" name="provider_url" value="{{.Form.ProviderURL}}" placeholder="https://code.example.ru"></label>
         <label class="field">ID или путь проекта <input class="mono" name="provider_project_id" value="{{.Form.ProviderProjectID}}" placeholder="42 или group/app"></label>
       </div>
-      <p class="note">Совместимо с GitLab API v4: токену достаточно прав <span class="mono">read_api</span> и <span class="mono">read_repository</span>.</p>
+      <p class="note">Если серверы различаются, токен получит только Т1 Код. Совместимо с GitLab API v4: токену достаточно прав <span class="mono">read_api</span> и <span class="mono">read_repository</span>.</p>
     </fieldset>
     <div class="span2"><button class="btn btn-accent btn-lg">Добавить и синхронизировать <span aria-hidden="true">→</span></button></div>
   </form>

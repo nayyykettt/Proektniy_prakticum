@@ -231,7 +231,7 @@ func TestDeliveryJournal(t *testing.T) {
 	post(journal+"?task=4", url.Values{"action": {"work-verify"}})
 	post(journal, url.Values{"action": {"review"}, "ref": {"project!42"}, "author": {workerID}, "reviewer": {reviewerID},
 		"ready": {date(-48 * time.Hour)}, "reviewed": {date(-47 * time.Hour)}})
-	post(journal, url.Values{"action": {"release"}, "ref": {"v1"}, "author": {workerID},
+	post(journal, url.Values{"action": {"release"}, "mode": {"agent"}, "tool": {"codex"}, "security": {"failed"}, "risk": {"high"}, "review_minutes": {"0"}, "ref": {"v1"}, "author": {workerID},
 		"released": {date(-20 * 24 * time.Hour)}, "incident": {date(-18 * 24 * time.Hour)}, "kind": {"regression"}})
 
 	d, err := e.app.Analyze(ctx, p.ID, app.DefaultPeriod(30, now), app.Scope{})
@@ -241,13 +241,19 @@ func TestDeliveryJournal(t *testing.T) {
 	if coverage := d.Snapshot.Delivery; coverage.AcceptedCount != 1 || coverage.StartedCount != 1 || coverage.VerifiedEffort != 1 {
 		t.Fatalf("delivery coverage: %+v", coverage)
 	}
-	for key, want := range map[string]float64{"person_hours_per_task": 1, "human_review_median_h": 1, "regression_14_share": 100} {
+	for key, want := range map[string]float64{"person_hours_per_task": 1, "human_review_median_h": 1, "review_within_day_share": 100, "regression_14_share": 100} {
 		if got, ok := d.Snapshot.Summary.Value(key); !ok || got != want {
 			t.Errorf("%s = %v (%v), want %v", key, got, ok, want)
 		}
 	}
 	for path, label := range map[string]string{dashboard: "Метрики поставки", journal + "?review=project%2142": "project!42"} {
 		resp, body := owner.get(path)
+		if path == dashboard && (!strings.Contains(body, "Агент · Codex · высокий") || !strings.Contains(body, "безопасность — ошибка")) {
+			t.Error("не отображается анализ ИИ")
+		}
+		if path == dashboard && !strings.Contains(body, "1 из 1 · 100.0%") {
+			t.Error("не отображается профиль качества")
+		}
 		if resp.StatusCode != http.StatusOK || !strings.Contains(body, label) {
 			t.Errorf("%s: %d, missing %q", path, resp.StatusCode, label)
 		}

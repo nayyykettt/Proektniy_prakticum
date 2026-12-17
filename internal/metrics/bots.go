@@ -60,7 +60,8 @@ func WithoutBots(ds *domain.Dataset) *domain.Dataset {
 		mr.Comments = 0
 		reviews := mr.Reviews[:0:0]
 		for _, r := range mr.Reviews {
-			if !bots[r.AuthorID] && r.AuthorID != mr.AuthorID && !r.At.Before(mr.CreatedAt) {
+			if r.AuthorID != 0 && (mr.MergedAt == nil || !r.At.After(*mr.MergedAt)) &&
+				!bots[r.AuthorID] && r.AuthorID != mr.AuthorID && !r.At.Before(mr.CreatedAt) {
 				if mr.FirstReviewAt == nil || r.At.Before(*mr.FirstReviewAt) {
 					mr.FirstReviewAt = &r.At
 				}

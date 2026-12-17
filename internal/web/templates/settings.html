@@ -19,7 +19,7 @@
     <label class="field">Название <input name="name" required maxlength="100" value="{{.Form.Name}}"></label>
     <label class="field">Адрес Git-репозитория <input class="mono" name="repo_url" {{if $p.SourceLocked}}readonly{{end}} required value="{{.Form.RepoURL}}"></label>
     <label class="field">Ветка <input name="branch" {{if $p.SourceLocked}}readonly{{end}} value="{{.Form.Branch}}" placeholder="по умолчанию — основная"></label>
-    <label class="field">Новый токен доступа <input type="password" name="token" autocomplete="off" placeholder="{{if $p.HasToken}}сохранён — оставьте пустым{{else}}не задан{{end}}"></label>
+    <label class="field">Новый токен доступа <input type="password" name="token" autocomplete="off" placeholder="{{if $p.HasToken}}сохранён до смены адреса{{else}}не задан{{end}}"></label>
     <fieldset class="span2 fieldset">
       <legend>Интеграция с Т1 Код</legend>
       <div class="form-grid form-grid-3">

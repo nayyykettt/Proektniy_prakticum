@@ -32,6 +32,8 @@ type Data struct {
 	GeneratedAt      time.Time                 `json:"generated_at"`
 	DeliveryRoster   []string                  `json:"delivery_roster,omitempty"`
 	PreviousDelivery metrics.DeliveryCoverage  `json:"previous_delivery"`
+	Agents           *analysis.AgentProfile    `json:"agents,omitempty"`
+	QualityProfile   []analysis.QualitySignal  `json:"quality_profile,omitempty"`
 	Quality          *analysis.QualityScore    `json:"quality,omitempty"`
 	Snapshot         metrics.Snapshot          `json:"snapshot"`
 	Trends           []analysis.Trend          `json:"trends"`
@@ -72,7 +74,12 @@ var funcs = map[string]any{
 		d, ok := metrics.DefinitionByKey(key)
 		return ok && d.Group == metrics.DeliveryGroup
 	},
-	"mdCell": strings.NewReplacer("\\", "\\\\", "|", "\\|", "<", "&lt;", ">", "&gt;", "\r", " ", "\n", " ").Replace,
+	"mdCell": strings.NewReplacer(
+		"\r", " ", "\n", " ", "\t", " ",
+		"&", "&amp;", "<", "&lt;", ">", "&gt;",
+		"\\", "\\\\", "|", "\\|", "`", "\\`", "[", "\\[", "]", "\\]",
+		"*", "\\*", "_", "\\_", "~", "\\~", "#", "\\#",
+	).Replace,
 }
 
 var (
@@ -129,8 +136,25 @@ func renderCSV(w io.Writer, d *Data) error {
 	if d.Project.SyncStatus == domain.SyncPartial {
 		rows = append(rows, []string{"Синхронизация неполная. Часть истории или данных Т1 Код может отсутствовать."})
 	}
+	if a := d.Agents; a != nil {
+		rows = append(rows, []string{"Разработка с ИИ", a.Git.String()}, []string{"Выпуски", "Размечено", itoa(a.Labeled), "Всего", itoa(a.Total), "Из Git", itoa(a.FromGit), "Конфликты", itoa(a.Conflicts)},
+			[]string{"Режим и инструмент · риск · период", "Выпуски", "Ревью", "Тесты (+ / − / пропуск / неизвестно)", "Безопасность (+ / − / пропуск / неизвестно)", "Все проверки", "Ревью мин, медиана (n)", "Правки мин, медиана (n)", "Сбои 14 дней", "95%", "Сбои в открытых окнах"})
+		for _, g := range a.Groups {
+			rows = append(rows, []string{g.Label(), itoa(g.Total), itoa(g.Reviewed), g.Tests.String(), g.Security.String(), itoa(g.Verified), g.ReviewMinutes.String(), g.FixMinutes.String(), g.Incidents.String(), g.Incidents.Interval(), g.Pending()})
+		}
+		for _, alert := range a.Alerts {
+			rows = append(rows, []string{"Проверить", csvText(alert.Ref), alert.Reason})
+		}
+		rows = append(rows, []string{})
+	}
+	if len(d.QualityProfile) > 0 {
+		rows = append(rows, []string{"Качество разработки", "Сейчас", "Интервал Уилсона 95%", "Ранее", "Интервал Уилсона 95%", "Что проверить"})
+		for _, s := range d.QualityProfile {
+			rows = append(rows, []string{s.Title, s.Current.String(), s.Current.Interval(), s.Previous.String(), s.Previous.Interval(), csvText(s.Action)})
+		}
+	}
 	if q := d.Quality; q != nil {
-		rows = append(rows, []string{"Индекс качества", itoa(q.Points), "из " + itoa(q.Maximum)})
+		rows = append(rows, []string{"Индекс качества (доступные факторы)", itoa(q.Points), "из " + itoa(q.Maximum)})
 		for _, factor := range q.Factors {
 			rows = append(rows, []string{factor.Title, Num(&factor.Value), "%", "вес " + itoa(factor.Weight)})
 		}

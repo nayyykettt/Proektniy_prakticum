@@ -272,6 +272,9 @@ func TestRegistrationAndLogin(t *testing.T) {
 	// POST без CSRF отклоняется.
 	jarless := u.csrf
 	u.csrf = ""
+	if resp, _ := u.post("/logout", url.Values{}); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("logout without CSRF: %d", resp.StatusCode)
+	}
 	resp, _ = u.post("/projects", url.Values{"name": {"x"}, "repo_url": {e.repo}})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("POST без CSRF должен отклоняться: %d", resp.StatusCode)
@@ -615,7 +618,7 @@ func TestSharedContribution(t *testing.T) {
 	if resp, _ := guest.post("/shared/contribution?token="+url.QueryEscape(token), url.Values{}); resp.StatusCode != 405 {
 		t.Fatal("ссылка разрешила запись")
 	}
-	for _, bad := range []string{"", token + "bad", e.app.Box.NewSession(fmt.Sprintf("contribution:%d:%d", p.ID, aid), -time.Minute), e.app.Box.NewSession(fmt.Sprint(u.ID), time.Hour)} {
+	for _, bad := range []string{"", token + "bad", e.app.Box.NewSession(fmt.Sprintf("contribution:%d:%d", p.ID, aid), time.Hour), e.app.Box.NewSession(fmt.Sprintf("contribution-v2:%d:%d", p.ID, aid), -time.Minute), e.app.Box.NewSession(fmt.Sprint(u.ID), time.Hour)} {
 		if resp, _ := guest.get("/shared/contribution?token=" + url.QueryEscape(bad)); resp.StatusCode != 404 {
 			t.Fatalf("неверная ссылка принята: %d", resp.StatusCode)
 		}

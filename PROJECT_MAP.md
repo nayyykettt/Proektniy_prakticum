@@ -10,6 +10,7 @@
 | [internal/storage/](internal/storage/), [internal/storage/migrations/](internal/storage/migrations/) | Доступ к SQLite и миграции |
 | [internal/metrics/](internal/metrics/), [internal/analysis/](internal/analysis/), [internal/report/](internal/report/) | Расчёт, интерпретация и экспорт метрик |
 | [internal/httpx/](internal/httpx/), [internal/secure/](internal/secure/) | Аутентификация, HTTP-защита, шифрование и сетевые ограничения |
+| [Оценка разработки с ИИ](docs/ai-development.md), [расчёт](internal/analysis/agents.go) | Методика, API и сравнение выпусков по режиму работы и инструменту |
 | [docs/](docs/), [docs/design/](docs/design/), [docs/presentation/](docs/presentation/) | Документация, дизайн-макет и презентация |
 
 Локальные данные TeamPulse хранятся в `data/`, результаты сборки в `bin/`. Настройки окружения для Docker

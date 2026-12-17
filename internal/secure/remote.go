@@ -34,6 +34,19 @@ func ValidateRemoteURL(ctx context.Context, raw string, allowPrivate bool) (*url
 	return u, nil
 }
 
+// ValidateTokenURL дополнительно проверяет транспорт для передачи токена.
+// Для локальных тестов допускается HTTP по явному loopback IP без DNS.
+func ValidateTokenURL(u *url.URL) error {
+	if u.Scheme == "https" {
+		return nil
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	if u.Scheme == "http" && err == nil && ip.IsLoopback() {
+		return nil
+	}
+	return errors.New("для передачи токена нужен HTTPS или локальный IP loopback")
+}
+
 // NewRemoteClient проверяет адрес при подключении и допускает редиректы в пределах origin.
 func NewRemoteClient(allowPrivate bool, timeout time.Duration) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -44,7 +57,7 @@ func NewRemoteClient(allowPrivate bool, timeout time.Duration) *http.Client {
 		transport.DialContext = dialPublic
 		roundTripper = httpsOnlyTransport{transport}
 	}
-	return &http.Client{Transport: roundTripper, Timeout: timeout, CheckRedirect: sameOriginRedirect}
+	return &http.Client{Transport: roundTripper, Timeout: timeout, CheckRedirect: SameOriginRedirect}
 }
 
 type httpsOnlyTransport struct{ *http.Transport }
@@ -56,7 +69,8 @@ func (t httpsOnlyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return t.Transport.RoundTrip(req)
 }
 
-func sameOriginRedirect(req *http.Request, via []*http.Request) error {
+// SameOriginRedirect запрещает пересылку авторизации на другой origin.
+func SameOriginRedirect(req *http.Request, via []*http.Request) error {
 	origin := via[0].URL
 	if len(via) >= 10 || req.URL.User != nil || req.URL.Scheme != origin.Scheme ||
 		!strings.EqualFold(req.URL.Host, origin.Host) {

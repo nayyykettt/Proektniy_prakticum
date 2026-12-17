@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -24,9 +25,32 @@ func TestClientIP(t *testing.T) {
 			r := httptest.NewRequest("POST", "/login", nil)
 			r.RemoteAddr = tc.remote
 			r.Header.Set("X-Real-IP", tc.forwarded)
-			if got := clientIP(r); got != tc.want {
+			if tc.remote == "127.0.0.1:1234" && clientIP(r, false) != "127.0.0.1" {
+				t.Fatal("untrusted X-Real-IP")
+			}
+			if got := clientIP(r, true); got != tc.want {
 				t.Fatalf("clientIP() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestServiceTokenOnlyForAPI(t *testing.T) {
+	a := Auth{APIToken: "test"}
+	req := httptest.NewRequest("GET", "/projects/1?from=a&to=b", nil)
+	req.Header.Set("Authorization", "Bearer test")
+	w := httptest.NewRecorder()
+	a.Web(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("service token accepted by web") })).ServeHTTP(w, req)
+	location, err := w.Result().Location()
+	if err != nil || location.Path != "/login" || location.Query().Get("next") != req.URL.RequestURI() {
+		t.Fatalf("redirect: %v %v", location, err)
+	}
+}
+
+func TestSafeNextRejectsControlCharacters(t *testing.T) {
+	for _, next := range []string{"/\t/other.example", "/\r/other.example", "/\n/other.example"} {
+		if SafeNext(next) != "/" {
+			t.Errorf("accepted %q", next)
+		}
 	}
 }

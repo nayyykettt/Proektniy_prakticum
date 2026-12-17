@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"teampulse/internal/domain"
@@ -88,8 +89,12 @@ func (s *Store) loadDeliveryReviews(ctx context.Context, projectID int64, p doma
 }
 
 func (s *Store) loadReleasedChanges(ctx context.Context, projectID int64, p domain.Period) ([]domain.ReleasedChange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT ref, coalesce(author_id, 0), released_at, incident_at,
-		incident_kind FROM released_changes WHERE project_id=? AND released_at>=? AND released_at<? ORDER BY released_at DESC, ref`, projectID, unix(p.From), unix(p.To))
+	rows, err := s.db.QueryContext(ctx, `SELECT c.ref, coalesce(c.author_id, 0), c.released_at, c.incident_at,
+ c.incident_kind,c.evidence,coalesce(r.reviewer_id,0), coalesce(g.message,'')
+ FROM released_changes c LEFT JOIN commits g ON g.project_id=c.project_id AND g.sha=c.ref LEFT JOIN delivery_reviews r
+ ON r.project_id=c.project_id AND r.ref=c.ref AND r.author_id=c.author_id
+ AND r.reviewed_at BETWEEN r.ready_at AND c.released_at
+ WHERE c.project_id=? AND c.released_at>=? AND c.released_at<? ORDER BY c.released_at DESC, c.ref`, projectID, unix(p.From), unix(p.To))
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +104,16 @@ func (s *Store) loadReleasedChanges(ctx context.Context, projectID int64, p doma
 		var change domain.ReleasedChange
 		var released int64
 		var incident sql.NullInt64
-		if err := rows.Scan(&change.Ref, &change.AuthorID, &released, &incident, &change.IncidentKind); err != nil {
+		var evidence []byte
+		var message string
+		if err := rows.Scan(&change.Ref, &change.AuthorID, &released, &incident, &change.IncidentKind, &evidence, &change.PreReleaseReviewerID, &message); err != nil {
 			return nil, err
+		}
+		change.GitMode = domain.GitMode(message)
+		if len(evidence) > 0 {
+			if err := json.Unmarshal(evidence, &change.Evidence); err != nil {
+				return nil, err
+			}
 		}
 		change.ReleasedAt, change.IncidentAt = fromUnix(released), fromNull(incident)
 		changes = append(changes, change)
@@ -119,12 +132,24 @@ func (s *Store) SaveDeliveryReview(ctx context.Context, projectID int64, r domai
 }
 
 func (s *Store) SaveReleasedChange(ctx context.Context, projectID int64, c domain.ReleasedChange) error {
+	var evidence any
+	if c.Evidence != nil {
+		if !c.Evidence.Valid() {
+			return domain.ErrInvalid
+		}
+		raw, err := json.Marshal(c.Evidence)
+		if err != nil {
+			return err
+		}
+		evidence = string(raw)
+	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO released_changes
-		(project_id, ref, author_id, released_at, incident_at, incident_kind)
-		VALUES (?, ?, nullif(?,0), ?, ?, ?)
+		(project_id, ref, author_id, released_at, incident_at, incident_kind,evidence)
+ VALUES (?, ?, nullif(?,0), ?, ?, ?,?)
 		ON CONFLICT (project_id, ref) DO UPDATE SET author_id=excluded.author_id,
-		released_at=excluded.released_at, incident_at=excluded.incident_at, incident_kind=excluded.incident_kind`,
-		projectID, c.Ref, c.AuthorID, unix(c.ReleasedAt), unixPtr(c.IncidentAt), c.IncidentKind)
+		released_at=excluded.released_at, incident_at=excluded.incident_at, incident_kind=excluded.incident_kind,
+ evidence=coalesce(excluded.evidence,released_changes.evidence)`,
+		projectID, c.Ref, c.AuthorID, unix(c.ReleasedAt), unixPtr(c.IncidentAt), c.IncidentKind, evidence)
 	return err
 }
 

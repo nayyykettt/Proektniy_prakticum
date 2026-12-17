@@ -34,7 +34,7 @@
     {{end}}
     {{if .User.ID}}<div class="user">
       <span class="user-login" title="Вы вошли как {{.User.Login}}">{{.User.Login}}</span>
-      <form method="post" action="/logout"><button class="btn btn-outline">Выйти</button></form>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-outline">Выйти</button></form>
     </div>{{end}}
   </div>
 </header>

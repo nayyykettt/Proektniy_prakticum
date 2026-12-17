@@ -10,13 +10,16 @@ import (
 const DeliveryGroup = "Поставка"
 
 type DeliverySummary struct {
-	AcceptedPerTeamWeek *float64 `json:"accepted_per_team_week"`
-	AcceptanceMedianH   *float64 `json:"acceptance_median_h"`
-	AcceptanceP85H      *float64 `json:"acceptance_p85_h"`
-	HumanReviewMedianH  *float64 `json:"human_review_median_h"`
-	ReviewsUnanswered   *float64 `json:"reviews_unanswered"`
-	PersonHoursPerTask  *float64 `json:"person_hours_per_task"`
-	Regression14Share   *float64 `json:"regression_14_share"`
+	HumanReviewP85H      *float64 `json:"human_review_p85_h"`
+	OldestUnansweredH    *float64 `json:"oldest_unanswered_h"`
+	ReviewWithinDayShare *float64 `json:"review_within_day_share"`
+	AcceptedPerTeamWeek  *float64 `json:"accepted_per_team_week"`
+	AcceptanceMedianH    *float64 `json:"acceptance_median_h"`
+	AcceptanceP85H       *float64 `json:"acceptance_p85_h"`
+	HumanReviewMedianH   *float64 `json:"human_review_median_h"`
+	ReviewsUnanswered    *float64 `json:"reviews_unanswered"`
+	PersonHoursPerTask   *float64 `json:"person_hours_per_task"`
+	Regression14Share    *float64 `json:"regression_14_share"`
 }
 
 type TaskMix struct {
@@ -26,15 +29,19 @@ type TaskMix struct {
 }
 
 type DeliveryCoverage struct {
-	TrackedFrom    *time.Time `json:"tracked_from,omitempty"`
-	TaskMix        []TaskMix  `json:"task_mix"`
-	AcceptedCount  int        `json:"accepted_count"`
-	StartedCount   int        `json:"started_count"`
-	VerifiedEffort int        `json:"verified_effort"`
-	ReviewsReady   int        `json:"reviews_ready"`
-	MatureChanges  int        `json:"mature_changes"`
-	PendingChanges int        `json:"pending_changes"`
-	Regressions    int        `json:"regressions"`
+	ReviewsMature       int        `json:"reviews_mature"`
+	ReviewsWithinDay    int        `json:"reviews_within_day"`
+	OldestUnansweredRef string     `json:"oldest_unanswered_ref,omitempty"`
+	PendingIncidents    int        `json:"pending_incidents"`
+	TrackedFrom         *time.Time `json:"tracked_from,omitempty"`
+	TaskMix             []TaskMix  `json:"task_mix"`
+	AcceptedCount       int        `json:"accepted_count"`
+	StartedCount        int        `json:"started_count"`
+	VerifiedEffort      int        `json:"verified_effort"`
+	ReviewsReady        int        `json:"reviews_ready"`
+	MatureChanges       int        `json:"mature_changes"`
+	PendingChanges      int        `json:"pending_changes"`
+	Regressions         int        `json:"regressions"`
 }
 
 func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot, get func(int64) *authorAcc) {
@@ -119,17 +126,32 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot,
 		sm.AcceptedPerTeamWeek = ptr(float64(trackedAccepted) * 168 / cutoff.Sub(start).Hours())
 	}
 
+	var oldest time.Time
 	for _, review := range data.Reviews {
 		if !cohort.Contains(review.ReadyAt) || !eligible(review.AuthorID) {
 			continue
 		}
 		coverage.ReviewsReady++
-		if review.ReviewedAt != nil && review.ReviewerID != 0 && review.ReviewerID != review.AuthorID &&
-			!IsBot(ds.Authors[review.ReviewerID]) && !review.ReviewedAt.Before(review.ReadyAt) && !review.ReviewedAt.After(observed) {
+		answered := review.ReviewedAt != nil && review.ReviewerID != 0 && review.ReviewerID != review.AuthorID &&
+			!IsBot(ds.Authors[review.ReviewerID]) && !review.ReviewedAt.Before(review.ReadyAt) && !review.ReviewedAt.After(observed)
+		age := observed.Sub(review.ReadyAt).Hours()
+		if age >= 24 {
+			coverage.ReviewsMature++
+			if answered && review.ReviewedAt.Sub(review.ReadyAt) <= 24*time.Hour {
+				coverage.ReviewsWithinDay++
+			}
+		}
+		if answered {
 			wait = append(wait, review.ReviewedAt.Sub(review.ReadyAt).Hours())
+		} else if oldest.IsZero() || review.ReadyAt.Before(oldest) || (review.ReadyAt.Equal(oldest) && review.Ref < coverage.OldestUnansweredRef) {
+			oldest = review.ReadyAt
+			sm.OldestUnansweredH = ptr(age)
+			coverage.OldestUnansweredRef = review.Ref
 		}
 	}
 	sm.HumanReviewMedianH = median(wait)
+	sm.HumanReviewP85H = percentile(wait, 0.85)
+	sm.ReviewWithinDayShare = ratio(coverage.ReviewsWithinDay, coverage.ReviewsMature)
 	if coverage.ReviewsReady > 0 {
 		sm.ReviewsUnanswered = ptr(float64(coverage.ReviewsReady - len(wait)))
 	}
@@ -138,15 +160,16 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot,
 		if !cohort.Contains(change.ReleasedAt) || !eligible(change.AuthorID) {
 			continue
 		}
-		deadline := change.ReleasedAt.Add(14 * 24 * time.Hour)
-		if deadline.After(observed) {
+		mature, incident := ReleaseOutcome(change, observed)
+		if !mature {
+			if incident {
+				coverage.PendingIncidents++
+			}
 			coverage.PendingChanges++
 			continue
 		}
 		coverage.MatureChanges++
-		if change.IncidentAt != nil && (change.IncidentKind == "regression" || change.IncidentKind == "rollback") &&
-			!change.IncidentAt.Before(change.ReleasedAt) &&
-			!change.IncidentAt.After(deadline) {
+		if incident {
 			coverage.Regressions++
 		}
 	}
@@ -182,4 +205,13 @@ func TaskPersonHours(work []domain.TaskWork, authors map[int64]domain.Author) fl
 		}
 	}
 	return total
+}
+
+// ReleaseOutcome keeps pending incidents separate from completed observation windows.
+func ReleaseOutcome(change domain.ReleasedChange, observed time.Time) (bool, bool) {
+	deadline := change.ReleasedAt.Add(14 * 24 * time.Hour)
+	incident := change.IncidentAt != nil && (change.IncidentKind == "regression" || change.IncidentKind == "rollback") &&
+		!change.IncidentAt.Before(change.ReleasedAt) && !change.IncidentAt.After(deadline) && !change.IncidentAt.After(observed)
+
+	return !deadline.After(observed), incident
 }

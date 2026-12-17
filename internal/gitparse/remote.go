@@ -19,10 +19,18 @@ type remoteTransport struct {
 }
 
 func (t remoteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	transport := t.public
 	if allowed, _ := req.Context().Value(localAccessKey{}).(bool); allowed {
-		return t.local.RoundTrip(req)
+		transport = t.local
 	}
-	return t.public.RoundTrip(req)
+	res, err := transport.RoundTrip(req)
+	// go-git читает тело ответа с ошибкой целиком. Для диагностики достаточно статуса.
+	if err == nil && res.StatusCode >= 300 {
+		res.Body.Close()
+		res.Body = http.NoBody
+		res.ContentLength = 0
+	}
+	return res, err
 }
 
 func init() {
@@ -44,6 +52,11 @@ func Open(ctx context.Context, src, dir, token string, allowLocal bool) (*git.Re
 		u, err := secure.ValidateRemoteURL(ctx, src, allowLocal)
 		if err != nil {
 			return nil, err
+		}
+		if token != "" {
+			if err := secure.ValidateTokenURL(u); err != nil {
+				return nil, err
+			}
 		}
 		src = u.String()
 	}

@@ -56,11 +56,12 @@
 <section class="kpis" aria-label="Ключевые метрики">
   {{if not .AuthorView}}
   <article class="kpi kpi-quality" aria-labelledby="quality-title">
-    <h2 class="kpi-title" id="quality-title">Индекс качества</h2>
+    <h2 class="kpi-title" id="quality-title">Индекс качества · практики и выпуски</h2>
     {{with .Quality}}
     <div class="kpi-value"><span class="num-xl">{{.Points}}</span><span class="kpi-unit">из {{.Maximum}}</span></div>
+    <p class="kpi-delta">{{len .Factors}} из 5 факторов{{if not $d.Snapshot.Delivery.MatureChanges}} · без данных о результате выпусков{{end}}</p>
     <details class="kpi-quality-details">
-      <summary>Как рассчитано · {{len .Factors}} из 5</summary>
+      <summary>Как рассчитано</summary>
       <dl>{{range .Factors}}<div><dt>{{.Title}} · вес {{.Weight}}</dt><dd>{{.Value}}%</dd></div>{{end}}</dl>
       <p>Умножаем каждый процент на его вес и делим сумму на общий вес доступных показателей. Сравнивайте только одинаковые наборы показателей.</p>
       <p>Коммитов в выборке — {{$s.Commits}}, влитых MR — {{$s.MRMerged}}, выпусков с полным окном — {{$d.Snapshot.Delivery.MatureChanges}}. Изменения тестов не подтверждают их успешное прохождение.</p>
@@ -79,6 +80,44 @@
   </div>
   {{end}}
 </section>
+
+{{with $d.QualityProfile}}
+<section class="block" id="quality">
+  <div class="block-head"><h2 class="display-s">Качество разработки</h2>
+    <a class="btn btn-outline" href="/projects/{{$p.ID}}/delivery">Журнал поставки</a>
+  </div>
+  {{if eq $p.SyncStatus "partial"}}<p class="note">Синхронизация неполная. Проверьте полноту истории перед сравнением.</p>{{end}}
+  <div class="table-wrap">
+    <table class="t">
+      <thead><tr><th>Показатель</th><th>Сейчас</th><th>Прошлый период</th><th>Что проверить</th></tr></thead>
+      <tbody>{{range .}}<tr><td>{{.Title}}</td>
+        <td><b>{{.Current}}</b><br><small>{{.Current.Interval}}</small></td>
+        <td>{{.Previous}}<br><small>{{.Previous.Interval}}</small></td>
+        <td>{{.Action}}</td></tr>{{end}}</tbody>
+    </table>
+  </div>
+  <p class="note">Под долями указан 95%-й интервал Уилсона. Чем он шире, тем меньше точность. Неполный учёт событий и зависимость между выпусками могут исказить выводы.</p>
+  {{with $d.Snapshot.Delivery.OldestUnansweredRef}}<p class="note wrap-any">Дольше всего без ответа · <a href="/projects/{{$p.ID}}/delivery?review={{.}}">{{.}}</a></p>{{end}}
+</section>
+{{end}}
+
+{{with $d.Agents}}
+<section class="block" id="agents">
+  <h2 class="display-s">Разработка с ИИ</h2>
+  <p>{{.Git}}</p>
+  {{if .Groups}}
+<p>Размечено {{.Labeled}} из {{.Total}} изменений за период, из них по Git — {{.FromGit}}. Конфликтов — {{.Conflicts}}. Сравнивайте изменения одинакового риска. Разница между группами сама по себе не доказывает влияние ИИ.</p>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Режим и инструмент · риск · период</th><th>Выпуски</th><th>Ревью</th><th>Тесты</th><th>Безопасность</th><th>Все проверки</th><th>Ревью, мин</th><th>Правки, мин</th><th>Сбои за 14 дней (95%)</th><th>Сбои в открытых окнах</th></tr></thead>
+    <tbody>{{range .Groups}}<tr><td>{{.Label}}</td><td>{{.Total}}</td><td>{{.Reviewed}}</td><td>{{.Tests}}</td><td>{{.Security}}</td><td>{{.Verified}}</td><td>{{.ReviewMinutes}}</td><td>{{.FixMinutes}}</td><td>{{.Incidents}} ({{.Incidents.Interval}})</td><td>{{.Pending}}</td></tr>{{end}}</tbody>
+  </table></div>
+  <p class="note">В столбцах тестов и безопасности указано число успешных, неуспешных, пропущенных и неизвестных проверок в этом порядке. Все проверки включают ответ другого человека до выпуска, успешные тесты и проверку безопасности. Время указано в человеко-минутах до выпуска, медиана и число наблюдений.</p>
+{{else}}<p class="note">Нет записей о выпусках за оба периода. Для сравнения укажите режим разработки и результаты проверок в журнале поставки.</p>{{end}}
+  {{with .Alerts}}<details><summary>Требуют проверки · {{len .}}</summary>
+    <ul>{{range .}}<li><a class="wrap-any" href="/projects/{{$p.ID}}/delivery?change={{.Ref}}#releases">{{.Ref}}</a> — {{.Reason}}</li>{{end}}</ul>
+  </details>{{end}}
+</section>
+{{end}}
 
 {{with .DeliveryMetrics}}
 <section class="block" id="delivery">

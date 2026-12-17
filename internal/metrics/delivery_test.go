@@ -43,7 +43,7 @@ func TestDeliveryCohorts(t *testing.T) {
 	for key, want := range map[string]float64{
 		"accepted_per_team_week": 2, "acceptance_median_h": 20, "acceptance_p85_h": 27,
 		"human_review_median_h": 10, "reviews_unanswered": 2, "person_hours_per_task": 4,
-		"regression_14_share": 50,
+		"regression_14_share": 50, "human_review_p85_h": 10, "oldest_unanswered_h": 408, "review_within_day_share": 33.33,
 	} {
 		if got, ok := snap.Summary.Value(key); !ok || got != want {
 			t.Errorf("%s = %v (%v), want %v", key, got, ok, want)
@@ -52,7 +52,23 @@ func TestDeliveryCohorts(t *testing.T) {
 	if w := snap.Weekly; len(w) != 1 || w[0].AcceptedTasks == nil || *w[0].AcceptedTasks != 2 {
 		t.Errorf("weekly accepted tasks: %+v", w)
 	}
-	if got := snap.Delivery; got.PendingChanges != 1 || got.VerifiedEffort != 1 || got.MatureChanges != 2 {
+	if got := snap.Delivery; got.OldestUnansweredRef != "MR2" || got.ReviewsMature != 3 || got.PendingChanges != 1 || got.VerifiedEffort != 1 || got.MatureChanges != 2 {
 		t.Errorf("delivery coverage: %+v", got)
+	}
+}
+
+func TestReviewWindows(t *testing.T) {
+	now := at(2, 0)
+	ds := &domain.Dataset{Delivery: domain.DeliveryData{ObservedAt: now,
+		Reviews: []domain.DeliveryReview{
+			{ReadyAt: at(1, 0), ReviewerID: 2, ReviewedAt: &now},
+			{ReadyAt: at(1, 1), ReviewerID: 2, ReviewedAt: &now},
+			{ReadyAt: at(0, 1), ReviewerID: 2, ReviewedAt: &now},
+		},
+		Changes: []domain.ReleasedChange{{ReleasedAt: at(1, 0), IncidentAt: &now, IncidentKind: "rollback"}},
+	}, MergeRequests: []domain.MergeRequest{{IID: 42, AuthorID: 1, CreatedAt: at(0, 0), MergedAt: &now, Reviews: []domain.Review{{AuthorID: 1, At: at(0, 1)}, {AuthorID: 2, At: at(2, 1)}}}}}
+	s := Compute(WithoutBots(ds), domain.Period{From: at(0, 0), To: at(3, 0)}, nil, DefaultOptions())
+	if s.Delivery.ReviewsMature != 2 || s.Delivery.ReviewsWithinDay != 1 || s.Delivery.PendingIncidents != 1 || s.Summary.Regression14Share != nil || s.Summary.FirstReviewMedianH != nil || len(s.UnreviewedExamples) != 1 {
+		t.Fatalf("%+v", s)
 	}
 }

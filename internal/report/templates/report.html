@@ -158,13 +158,45 @@
     </dl>
   </header>
 
+  {{with .QualityProfile}}
+  <section class="panel">
+    <h2>Качество разработки</h2>
+    <div class="table-wrap">
+    <table class="t">
+      <thead><tr><th>Показатель</th><th>Сейчас</th><th>Прошлый период</th><th>Что проверить</th></tr></thead>
+      <tbody>{{range .}}<tr><td>{{.Title}}</td>
+        <td><b>{{.Current}}</b><br><small>{{.Current.Interval}}</small></td>
+        <td>{{.Previous}}<br><small>{{.Previous.Interval}}</small></td>
+        <td>{{.Action}}</td></tr>{{end}}</tbody>
+    </table>
+  </div>
+  <p class="note">Под долями указан 95%-й интервал Уилсона. Чем он шире, тем меньше точность. Неполный учёт событий и зависимость между выпусками могут исказить выводы.</p>
+  </section>
+  {{end}}
+  {{with .Agents}}
+  <section class="panel">
+  <h2 class="display-s">Разработка с ИИ</h2>
+  <p>{{.Git}}</p>
+  {{if .Groups}}
+<p>Размечено {{.Labeled}} из {{.Total}} изменений за период, из них по Git — {{.FromGit}}. Конфликтов — {{.Conflicts}}. Сравнивайте изменения одинакового риска. Разница между группами сама по себе не доказывает влияние ИИ.</p>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Режим и инструмент · риск · период</th><th>Выпуски</th><th>Ревью</th><th>Тесты</th><th>Безопасность</th><th>Все проверки</th><th>Ревью, мин</th><th>Правки, мин</th><th>Сбои за 14 дней (95%)</th><th>Сбои в открытых окнах</th></tr></thead>
+    <tbody>{{range .Groups}}<tr><td>{{.Label}}</td><td>{{.Total}}</td><td>{{.Reviewed}}</td><td>{{.Tests}}</td><td>{{.Security}}</td><td>{{.Verified}}</td><td>{{.ReviewMinutes}}</td><td>{{.FixMinutes}}</td><td>{{.Incidents}} ({{.Incidents.Interval}})</td><td>{{.Pending}}</td></tr>{{end}}</tbody>
+  </table></div>
+  <p class="note">В столбцах тестов и безопасности указано число успешных, неуспешных, пропущенных и неизвестных проверок в этом порядке. Все проверки включают ответ другого человека до выпуска, успешные тесты и проверку безопасности. Время указано в человеко-минутах до выпуска, медиана и число наблюдений.</p>
+{{else}}<p class="note">Нет записей о выпусках за оба периода. Для сравнения укажите режим разработки и результаты проверок в журнале поставки.</p>{{end}}
+  {{with .Alerts}}<div><h3>Требуют проверки · {{len .}}</h3>
+    <ul>{{range .}}<li>{{.Ref}} — {{.Reason}}</li>{{end}}</ul>
+  </div>{{end}}
+  </section>
+  {{end}}
   <section class="panel overview" aria-labelledby="overview">
     <div class="section-head"><h2 id="overview">Сводка за период</h2></div>
     {{if eq .Project.SyncStatus "partial"}}<p>Синхронизация неполная. Часть истории или данных Т1 Код может отсутствовать.</p>{{end}}
     <dl class="stats">
       <div class="stat stat--quality">
         <dt>Индекс качества</dt>
-        {{with .Quality}}<dd>{{.Points}} <span class="stat-unit">из {{.Maximum}}</span></dd>
+        {{with .Quality}}<dd>{{.Points}} <span class="stat-unit">из {{.Maximum}} · {{len .Factors}} из 5 факторов</span></dd>
         {{else}}<dd><span class="stat-note">Нет сохранённой оценки</span></dd>{{end}}
       </div>
       <div class="stat"><dt>Коммиты</dt><dd>{{$summary.Commits}}</dd></div>

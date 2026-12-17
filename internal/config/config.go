@@ -21,9 +21,10 @@ type Config struct {
 	DBPath   string
 	ReposDir string
 
-	AppSecret    []byte // ключ для шифрования токенов и подписи cookie
-	APIToken     string // сервисный Bearer-токен для JSON API (доступ ко всем проектам)
-	CookieSecure bool
+	AppSecret       []byte // ключ для шифрования токенов и подписи cookie
+	APIToken        string // сервисный Bearer-токен для JSON API (доступ ко всем проектам)
+	CookieSecure    bool
+	TrustLocalProxy bool
 
 	AllowLocalRepos bool          // разрешить локальные пути и приватные адреса (dev/тесты)
 	MaxCommits      int           // максимум новых коммитов за одну синхронизацию
@@ -42,13 +43,14 @@ type Config struct {
 // Load читает окружение и валидирует значения.
 func Load() (*Config, error) {
 	c := &Config{
-		Addr:            env("ADDR", ":8080"),
+		Addr:            env("ADDR", "127.0.0.1:8080"),
 		DataDir:         env("DATA_DIR", "./data"),
 		APIToken:        os.Getenv("API_TOKEN"),
 		PolicyPath:      os.Getenv("ZEROCRACY_POLICY"),
 		ExcludePatterns: splitList(os.Getenv("EXCLUDE_PATTERNS")),
 	}
 	var errs []error
+	c.TrustLocalProxy = envBool("TRUST_LOCAL_PROXY", false, &errs)
 	c.CookieSecure = envBool("COOKIE_SECURE", false, &errs)
 	c.AllowLocalRepos = envBool("ALLOW_LOCAL_REPOS", false, &errs)
 	c.AutoAssign = envBool("ZEROCRACY_AUTO_ASSIGN", false, &errs)
@@ -71,7 +73,7 @@ func Load() (*Config, error) {
 
 	c.DBPath = env("DB_PATH", filepath.Join(c.DataDir, "teampulse.db"))
 	c.ReposDir = filepath.Join(c.DataDir, "repos")
-	if err := os.MkdirAll(c.ReposDir, 0o750); err != nil {
+	if err := os.MkdirAll(c.ReposDir, 0o700); err != nil {
 		return nil, fmt.Errorf("создание каталога данных: %w", err)
 	}
 	secret, err := loadSecret(c.DataDir)
@@ -94,12 +96,20 @@ func loadSecret(dataDir string) ([]byte, error) {
 	path := filepath.Join(dataDir, "secret.key")
 	if b, err := os.ReadFile(path); err == nil {
 		return hexDecode(strings.TrimSpace(string(b)))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("чтение секрета: %w", err)
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(hex.EncodeToString(buf)), 0o600); err != nil {
+	// Не перезаписываем ключ при одновременном запуске или наличии символьной ссылки.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("создание секрета: %w", err)
+	}
+	_, writeErr := f.WriteString(hex.EncodeToString(buf))
+	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return nil, fmt.Errorf("сохранение секрета: %w", err)
 	}
 	return buf, nil

@@ -16,6 +16,7 @@ import (
 )
 
 type deliveryView struct {
+	AITools map[string]string
 	Base
 	domain.DeliveryData
 	Authors   []domain.Author
@@ -42,7 +43,7 @@ func (h *Handler) loadDelivery(w http.ResponseWriter, r *http.Request) (delivery
 		return deliveryView{}, false
 	}
 	v := deliveryView{
-		Base: h.base(r, "Журнал поставки — "+p.Name), DeliveryData: d,
+		AITools: domain.AITools, Base: h.base(r, "Журнал поставки — "+p.Name), DeliveryData: d,
 		Names: map[int64]string{},
 	}
 	v.Project, v.Tab = p, "delivery"
@@ -69,6 +70,9 @@ func (h *Handler) loadDelivery(w http.ResponseWriter, r *http.Request) (delivery
 		if i := slices.IndexFunc(d.Changes, func(row domain.ReleasedChange) bool { return row.Ref == ref }); i >= 0 {
 			v.Change = d.Changes[i]
 		}
+	}
+	if v.Change.Evidence == nil {
+		v.Change.Evidence = &domain.ReleaseEvidence{}
 	}
 	return v, true
 }
@@ -162,7 +166,23 @@ func (h *Handler) saveDeliveryEntry(r *http.Request, v *deliveryView) (string, e
 		if (incident == nil && kind != "") || (incident != nil && kind != "regression" && kind != "rollback") {
 			return "#releases", deliveryError("для инцидента укажите время и выберите регрессию или откат")
 		}
-		v.Change = domain.ReleasedChange{Ref: ref, AuthorID: owner, ReleasedAt: released, IncidentAt: incident, IncidentKind: kind}
+		ev := &domain.ReleaseEvidence{Tool: form.Get("tool"), Mode: form.Get("mode"), Risk: form.Get("risk"), Tests: form.Get("tests"), Security: form.Get("security")}
+		for key, dst := range map[string]**int{"review_minutes": &ev.ReviewMinutes, "fix_minutes": &ev.FixMinutes} {
+			if raw := form.Get(key); raw != "" {
+				n, err := strconv.Atoi(raw)
+				if err != nil {
+					return "#releases", deliveryError("укажите целое число минут")
+				}
+				*dst = &n
+			}
+		}
+		if !ev.Valid() {
+			return "#releases", deliveryError("указывайте инструмент только для работы с ИИ. Проверьте режим, риск, результаты проверок и минуты")
+		}
+		if !form.Has("mode") {
+			ev = nil
+		}
+		v.Change = domain.ReleasedChange{Evidence: ev, Ref: ref, AuthorID: owner, ReleasedAt: released, IncidentAt: incident, IncidentKind: kind}
 		return "#releases", store.SaveReleasedChange(ctx, id, v.Change)
 	case "release-delete":
 		return "#releases", store.DeleteDeliveryEntry(ctx, id, ref, false)

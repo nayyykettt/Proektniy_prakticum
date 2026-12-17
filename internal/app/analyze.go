@@ -56,6 +56,10 @@ func (a *App) Analyze(ctx context.Context, projectID int64, period domain.Period
 	}
 	now := time.Now().UTC()
 	ds.Delivery.ObservedAt = now
+	var agents *analysis.AgentProfile
+	if scope.AuthorID == 0 {
+		agents = analysis.AnalyzeAgents(ds, period, filter)
+	}
 	ds = metrics.WithoutBots(ds) // активность ботов (dependabot, renovate, CI) не относится к работе команды
 	snap := metrics.Compute(ds, period, filter, opt)
 	prev := metrics.Compute(ds, prevPeriod, filter, opt)
@@ -78,6 +82,8 @@ func (a *App) Analyze(ctx context.Context, projectID int64, period domain.Period
 	}
 	sort.Strings(d.DeliveryRoster)
 	if scope.AuthorID == 0 {
+		d.Agents = agents
+		d.QualityProfile = analysis.QualityProfile(snap, prev)
 		d.Quality = analysis.AssessQuality(snap.Summary)
 		d.Suggestions = zerocracy.Suggest(ds, period.To, filter, 20)
 	} else {

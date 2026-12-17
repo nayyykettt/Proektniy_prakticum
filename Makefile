@@ -1,7 +1,7 @@
 .PHONY: run build test test-integration cover lint docker docker-up
 
-run:            ## Запуск локально (dev-режим, разрешены локальные репозитории)
-	ALLOW_LOCAL_REPOS=true go run ./cmd/teampulse serve
+run:            ## Запуск локально (локальные репозитории включаются через ALLOW_LOCAL_REPOS=true)
+	go run ./cmd/teampulse serve
 
 build:          ## Сборка бинарника в bin/
 	CGO_ENABLED=0 go build -trimpath -o bin/teampulse ./cmd/teampulse

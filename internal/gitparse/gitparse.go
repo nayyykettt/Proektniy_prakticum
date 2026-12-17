@@ -47,7 +47,12 @@ func open(ctx context.Context, src, dir, token string) (*git.Repository, error) 
 		auth = &githttp.BasicAuth{Username: "oauth2", Password: token}
 	}
 	if repo, err := git.PlainOpen(dir); err == nil {
-		err = repo.FetchContext(ctx, &git.FetchOptions{Auth: auth, Force: true, Prune: true, Tags: git.NoTags})
+		// Не передаём токен по адресу из устаревшего или изменённого кеша.
+		origin, err := repo.Remote("origin")
+		if err != nil || len(origin.Config().URLs) != 1 || origin.Config().URLs[0] != src {
+			return nil, errors.New("адрес origin в локальном клоне не совпадает с адресом проекта")
+		}
+		err = origin.FetchContext(ctx, &git.FetchOptions{RemoteURL: src, Auth: auth, Force: true, Prune: true, Tags: git.NoTags})
 		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 			return nil, describe(err)
 		}
@@ -102,6 +107,9 @@ func resolveBranch(repo *git.Repository, branch string, remote bool) (plumbing.H
 		branch = head.Name().Short()
 	}
 	name := plumbing.NewBranchReferenceName(branch)
+	if name.Validate() != nil {
+		return plumbing.ZeroHash, errors.New("некорректное имя ветки")
+	}
 	if remote {
 		name = plumbing.NewRemoteReferenceName("origin", branch)
 	}

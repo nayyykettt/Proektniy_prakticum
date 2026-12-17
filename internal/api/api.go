@@ -270,8 +270,10 @@ func (h *Handler) metrics(w http.ResponseWriter, r *http.Request) {
 	if d, ok := h.analyze(w, r, app.Scope{}); ok {
 		httpx.JSON(w, http.StatusOK, struct {
 			metrics.Snapshot
-			Quality *analysis.QualityScore `json:"quality"`
-		}{d.Snapshot, d.Quality})
+			Agents         *analysis.AgentProfile   `json:"agents,omitempty"`
+			QualityProfile []analysis.QualitySignal `json:"quality_profile,omitempty"`
+			Quality        *analysis.QualityScore   `json:"quality"`
+		}{d.Snapshot, d.Agents, d.QualityProfile, d.Quality})
 	}
 }
 

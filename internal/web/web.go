@@ -69,7 +69,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("GET /register", h.registerPage)
 	mux.HandleFunc("POST /register", h.register)
-	mux.HandleFunc("POST /logout", h.logout)
+	mux.Handle("POST /logout", h.Auth.Web(http.HandlerFunc(h.logout)))
 	mux.HandleFunc("GET /shared/contribution", h.sharedContribution)
 
 	// Каждая страница с {id} или {rid} проверяет, что проект принадлежит пользователю.
@@ -506,7 +506,7 @@ func (h *Handler) sharedContribution(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	subject, ok := h.App.Box.ParseSession(r.URL.Query().Get("token"))
 	parts := strings.Split(subject, ":")
-	if !ok || len(parts) != 3 || parts[0] != "contribution" {
+	if !ok || len(parts) != 3 || parts[0] != "contribution-v2" {
 		h.errorPage(w, r, http.StatusNotFound, "Ссылка недействительна или истекла. Попросите владельца проекта прислать новую.")
 		return
 	}
@@ -580,7 +580,7 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 	} else if authorID != 0 {
 		w.Header().Set("Cache-Control", "no-store")
 		// shortcut: индивидуального отзыва ссылок нет, добавить хранимые разрешения при необходимости досрочного отзыва.
-		token := h.App.Box.NewSession(fmt.Sprintf("contribution:%d:%d", p.ID, authorID), 7*24*time.Hour)
+		token := h.App.Box.NewSession(fmt.Sprintf("contribution-v2:%d:%d", p.ID, authorID), 7*24*time.Hour)
 		v.ShareURL = "/shared/contribution?" + f.Query() + "&token=" + url.QueryEscape(token)
 	}
 	if d.Snapshot.Summary.Commits == 0 {

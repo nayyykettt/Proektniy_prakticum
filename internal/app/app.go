@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,10 +118,38 @@ func (a *App) validate(ctx context.Context, in *ProjectInput) error {
 	default:
 		return invalid("неизвестный провайдер %q", in.Provider)
 	}
+	if in.Token != "" && !in.ClearToken {
+		destination := in.ProviderURL
+		if destination == "" && !gitparse.IsLocalPath(in.RepoURL) {
+			destination = in.RepoURL
+		}
+		if destination != "" {
+			u, err := url.Parse(destination)
+			if err != nil || secure.ValidateTokenURL(u) != nil {
+				return invalid("для передачи токена нужен HTTPS или локальный IP loopback")
+			}
+		}
+	}
 	if len(in.Token) > 500 {
 		return invalid("слишком длинный токен")
 	}
 	return nil
+}
+
+// При разных адресах общий токен предназначен только для API провайдера.
+func gitToken(repo, provider, token string) string {
+	if token == "" || gitparse.IsLocalPath(repo) {
+		return ""
+	}
+	if provider == "" {
+		return token
+	}
+	r, err := url.Parse(repo)
+	p, perr := url.Parse(provider)
+	if err != nil || perr != nil || r.Scheme != p.Scheme || !strings.EqualFold(r.Host, p.Host) {
+		return ""
+	}
+	return token
 }
 
 // CreateProject создаёт проект пользователя ownerID (0 — без владельца, например по
@@ -162,6 +191,8 @@ func (a *App) UpdateProject(ctx context.Context, id int64, in ProjectInput) (dom
 		if p.TokenEnc, err = a.Box.Encrypt(in.Token); err != nil {
 			return p, err
 		}
+	case p.RepoURL != in.RepoURL || p.ProviderURL != in.ProviderURL || p.Provider != in.Provider:
+		p.TokenEnc = nil
 	}
 	repoChanged := p.RepoURL != in.RepoURL
 	p.Name, p.RepoURL, p.Branch, p.Provider = in.Name, in.RepoURL, in.Branch, in.Provider
@@ -304,7 +335,7 @@ func (a *App) syncGit(ctx context.Context, p domain.Project, res *SyncResult) (s
 	}
 	gctx, cancel := context.WithTimeout(ctx, a.Cfg.CloneTimeout)
 	defer cancel()
-	repo, err := gitparse.Open(gctx, p.RepoURL, a.repoDir(p.ID), token, a.Cfg.AllowLocalRepos)
+	repo, err := gitparse.Open(gctx, p.RepoURL, a.repoDir(p.ID), gitToken(p.RepoURL, p.ProviderURL, token), a.Cfg.AllowLocalRepos)
 	if errors.Is(err, gitparse.ErrEmptyRepo) {
 		res.Warnings = append(res.Warnings, "репозиторий пуст")
 		return "", nil

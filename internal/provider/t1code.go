@@ -36,14 +36,34 @@ func NewT1Code(baseURL, projectID, token string, client *http.Client) (*T1Code, 
 	if baseURL == "" || strings.TrimSpace(projectID) == "" {
 		return nil, fmt.Errorf("%w: для Т1 Код нужны адрес инстанса и ID проекта", domain.ErrInvalid)
 	}
+	u, err := secure.ValidateRemoteURL(context.Background(), baseURL, true)
+	if err != nil {
+		return nil, fmt.Errorf("%w: адрес Т1 Код: %v", domain.ErrInvalid, err)
+	}
+	if token != "" {
+		if err := secure.ValidateTokenURL(u); err != nil {
+			return nil, fmt.Errorf("%w: %v", domain.ErrInvalid, err)
+		}
+	}
 	if client == nil {
 		client = secure.NewRemoteClient(false, 30*time.Second)
+	}
+	// PRIVATE-TOKEN нужно защищать и при передаче стороннего HTTP-клиента.
+	protected := *client
+	protected.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := secure.SameOriginRedirect(req, via); err != nil {
+			return err
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(req, via)
+		}
+		return nil
 	}
 	return &T1Code{
 		base:    baseURL + "/api/v4",
 		project: url.PathEscape(strings.Trim(projectID, "/")),
 		token:   token,
-		http:    client,
+		http:    &protected,
 		workers: 4,
 		backoff: time.Second,
 	}, nil
@@ -303,9 +323,9 @@ func (c *T1Code) paginate(ctx context.Context, path string, q url.Values, fn fun
 		q = url.Values{}
 	}
 	q.Set("per_page", "100")
-	page := "1"
-	for i := 0; page != "" && i < 1000; i++ {
-		q.Set("page", page)
+	page := 1
+	for i := 0; i < 1000; i++ {
+		q.Set("page", strconv.Itoa(page))
 		resp, err := c.do(ctx, http.MethodGet, path, q, nil)
 		if err != nil {
 			return err
@@ -315,12 +335,17 @@ func (c *T1Code) paginate(ctx context.Context, path string, q url.Values, fn fun
 		if err != nil {
 			return fmt.Errorf("Т1 Код: неожиданный формат ответа %s: %w", path, err)
 		}
-		page = resp.Header.Get("X-Next-Page")
+		next := resp.Header.Get("X-Next-Page")
+		if next == "" {
+			return nil
+		}
+		n, err := strconv.Atoi(next)
+		if err != nil || n <= page {
+			return errors.New("Т1 Код: некорректный номер следующей страницы")
+		}
+		page = n
 	}
-	if page != "" {
-		return fmt.Errorf("Т1 Код: превышен лимит страниц; неполная загрузка не сохранена")
-	}
-	return nil
+	return errors.New("Т1 Код: превышен лимит страниц; неполная загрузка не сохранена")
 }
 
 // do выполняет запрос с повторами при 429/5xx и сетевых сбоях.

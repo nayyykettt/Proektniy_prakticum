@@ -205,3 +205,51 @@ func TestServerDown(t *testing.T) {
 		t.Fatal("пустой адрес должен отклоняться")
 	}
 }
+
+func TestTokenTransport(t *testing.T) {
+	for _, base := range []string{"http://example.org", "http://192.168.1.1", "https://user:pass@example.org", "https://example.org/?token=x"} {
+		if _, err := NewT1Code(base, "123", "secret", nil); err == nil {
+			t.Errorf("unexpected token destination %q", base)
+		}
+	}
+	for _, base := range []string{"https://example.org", "http://127.0.0.1", "http://[::1]"} {
+		if _, err := NewT1Code(base, "123", "secret", nil); err != nil {
+			t.Errorf("%s: %v", base, err)
+		}
+	}
+}
+
+func TestTokenRedirectWithCustomClient(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("redirect reached another origin")
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv, "secret").FetchIssues(context.Background(), time.Time{})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusFound {
+		t.Fatalf("redirect error: %v", err)
+	}
+}
+
+func TestInvalidNextPage(t *testing.T) {
+	for _, next := range []string{"1", "0", "invalid"} {
+		t.Run(next, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("X-Next-Page", next)
+				}
+				fmt.Fprint(w, "[]")
+			}))
+			defer srv.Close()
+			_, err := newClient(t, srv, "").FetchIssues(context.Background(), time.Time{})
+			if err == nil || calls.Load() != 1 {
+				t.Fatalf("calls=%d err=%v", calls.Load(), err)
+			}
+		})
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,10 +49,11 @@ type Users interface {
 
 // Auth — аутентификация пользователей (логин/пароль, cookie-сессия) и Bearer-токен для API.
 type Auth struct {
-	Box          *secure.Box
-	Users        Users
-	APIToken     string
-	SecureCookie bool
+	Box             *secure.Box
+	Users           Users
+	APIToken        string
+	SecureCookie    bool
+	TrustLocalProxy bool
 
 	mu        sync.Mutex
 	attempts  map[string]*attempt
@@ -117,8 +119,8 @@ func (a *Auth) CSRFToken(r *http.Request) string {
 func (a *Auth) Web(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := a.identify(r)
-		if !id.ok() {
-			http.Redirect(w, r, "/login?next="+safeNext(r.URL.RequestURI()), http.StatusSeeOther)
+		if id.user.ID == 0 {
+			http.Redirect(w, r, "/login?next="+url.QueryEscape(safeNext(r.URL.RequestURI())), http.StatusSeeOther)
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -183,7 +185,7 @@ func ValidateCredentials(login, password, confirm string) error {
 // Register создаёт учётную запись и открывает сессию.
 func (a *Auth) Register(w http.ResponseWriter, r *http.Request, login, password, confirm string) (domain.User, error) {
 	login = strings.TrimSpace(login)
-	if !a.allow("reg:" + clientIP(r)) { // отдельный от входа счётчик
+	if !a.allow("reg:" + clientIP(r, a.TrustLocalProxy)) { // отдельный от входа счётчик
 		return domain.User{}, ErrTooManyAttempts
 	}
 	if err := ValidateCredentials(login, password, confirm); err != nil {
@@ -203,7 +205,7 @@ func (a *Auth) Register(w http.ResponseWriter, r *http.Request, login, password,
 // Login проверяет логин и пароль и выставляет cookie сессии.
 // Ограничивает перебор: не более 10 попыток за 15 минут с одного IP.
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password string) (domain.User, error) {
-	ip := clientIP(r)
+	ip := clientIP(r, a.TrustLocalProxy)
 	if !a.allow(ip) {
 		return domain.User{}, ErrTooManyAttempts
 	}
@@ -218,7 +220,6 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password str
 	if !secure.CheckPassword(password, hash) {
 		return domain.User{}, ErrBadCredentials
 	}
-	a.reset(ip)
 	a.startSession(w, u)
 	return u, nil
 }
@@ -266,19 +267,13 @@ func (a *Auth) allow(ip string) bool {
 	return at.count <= 10
 }
 
-func (a *Auth) reset(ip string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.attempts, ip)
-}
-
-func clientIP(r *http.Request) string {
+func clientIP(r *http.Request, trustLocalProxy bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	// Локальный HTTPS-прокси перезаписывает X-Real-IP адресом клиента.
-	if peer := net.ParseIP(host); peer != nil && peer.IsLoopback() {
+	if peer := net.ParseIP(host); trustLocalProxy && peer != nil && peer.IsLoopback() {
 		if forwarded := net.ParseIP(r.Header.Get("X-Real-IP")); forwarded != nil {
 			return forwarded.String()
 		}
@@ -298,7 +293,7 @@ func WriteFormError(w http.ResponseWriter, err error) {
 
 // safeNext допускает только локальные пути для редиректа после входа (защита от open redirect).
 func safeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n\t") {
 		return "/"
 	}
 	return next

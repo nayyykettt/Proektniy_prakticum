@@ -234,3 +234,32 @@ func TestLegacyQualityScale(t *testing.T) {
 		t.Fatalf("архивная оценка: %+v", d.Quality)
 	}
 }
+
+func TestProjectTokenDestination(t *testing.T) {
+	const repo = "https://git.example/repo"
+	for _, tc := range []struct{ provider, want string }{
+		{"", "secret"}, {"https://git.example/api", "secret"},
+		{"https://other.example", ""}, {"https://git.example:8443", ""}, {"http://git.example", ""},
+	} {
+		if gitToken(repo, tc.provider, "secret") != tc.want {
+			t.Errorf("unexpected token destination for %q", tc.provider)
+		}
+	}
+	a := newApp(t, true)
+	in := ProjectInput{Name: "project", RepoURL: repo, Token: "secret"}
+	p, err := a.CreateProject(t.Context(), 0, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Token = ""
+	in.Name = "renamed"
+	p, err = a.UpdateProject(t.Context(), p.ID, in)
+	if err != nil || !p.HasToken {
+		t.Fatalf("rename: %v", err)
+	}
+	in.RepoURL = "https://other.example/repo"
+	p, err = a.UpdateProject(t.Context(), p.ID, in)
+	if err != nil || p.HasToken {
+		t.Fatalf("token retained after source change: %v", err)
+	}
+}

@@ -252,3 +252,36 @@ func TestAmbiguousNamesAndManualAliases(t *testing.T) {
 		t.Fatalf("ручное объединение потеряно: %+v %v", extra, err)
 	}
 }
+
+func TestDeletedIDsStayRetired(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	var last [3]int64
+	for range 2 {
+		p := domain.Project{Name: "demo", RepoURL: "https://example.org/repo"}
+		if err := s.CreateProject(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveCommits(ctx, p.ID, []domain.Commit{{SHA: "abc", AuthorName: "Tester", AuthorEmail: "test@example.org", AuthoredAt: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+		authors, err := s.ListAuthors(ctx, p.ID)
+		if err != nil || len(authors) != 1 {
+			t.Fatalf("authors: %v", err)
+		}
+		r := domain.StoredReport{ProjectID: p.ID, Payload: []byte("{}")}
+		if err := s.SaveReport(ctx, &r); err != nil {
+			t.Fatal(err)
+		}
+		ids := [3]int64{p.ID, authors[0].ID, r.ID}
+		for i, id := range ids {
+			if id <= last[i] {
+				t.Fatalf("reused IDs %v after %v", ids, last)
+			}
+		}
+		last = ids
+		if err := s.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

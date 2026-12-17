@@ -13,7 +13,7 @@ import (
 // NewAuth создаёт аутентификацию из конфигурации приложения.
 func NewAuth(a *app.App) *httpx.Auth {
 	return &httpx.Auth{
-		Box: a.Box, Users: a.Store, APIToken: a.Cfg.APIToken, SecureCookie: a.Cfg.CookieSecure,
+		Box: a.Box, Users: a.Store, APIToken: a.Cfg.APIToken, SecureCookie: a.Cfg.CookieSecure, TrustLocalProxy: a.Cfg.TrustLocalProxy,
 	}
 }
 
