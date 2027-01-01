@@ -16,7 +16,7 @@ func registerPWA(mux *http.ServeMux) {
 	for name := range assetVersions {
 		switch name {
 		case "app.css", "design.css", "design.js", "pwa.css", "pwa.js",
-			"manifest.webmanifest", "favicon.svg", "offline.html":
+			"manifest.webmanifest", "offline.html":
 		default:
 			if !strings.HasPrefix(name, "fonts/") && !strings.HasPrefix(name, "icon-") &&
 				!(strings.HasPrefix(name, "offline") && (strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css"))) {

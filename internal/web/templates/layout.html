@@ -13,11 +13,12 @@
 {{if and .User.ID (not .Shared)}}
 <meta name="theme-color" content="#ffffff">
 <link rel="manifest" href="/static/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/static/icon-180.png">
 {{end}}
+<link rel="apple-touch-icon" sizes="180x180" href="{{asset "icon-cat-180.png"}}">
 {{if .Refresh}}<meta http-equiv="refresh" content="5">{{end}}
 <title>{{.Title}} · TeamPulse</title>
-<link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
+<link rel="icon" type="image/png" sizes="16x16" href="{{asset "icon-cat-16.png"}}">
+<link rel="icon" type="image/png" sizes="32x32" href="{{asset "icon-cat-32.png"}}">
 <link rel="preload" href="/static/fonts/onest-cyr.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/onest-lat.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{asset "app.css"}}">

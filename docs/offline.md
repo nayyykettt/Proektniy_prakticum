@@ -47,7 +47,7 @@ TeamPulse использует Go, SQLite, html/template и обычный JavaS
 
 ### Измеренные ресурсы
 
-- Установочный кеш содержит 22 файла, суммарно 211 733 байта до накладных расходов браузера.
+- Установочный кеш содержит 23 файла, суммарно 505 746 байт до накладных расходов браузера.
 - `TEAMPULSE_TEST_LARGE=1 go test -count=1 -v -run TestOfflineLargeSnapshot ./internal/server` для 10 000 тестовых коммитов, 50 000 изменений, 9 995 путей и 100 авторов без PR дал 4 157 380 байт за 146,7 мс через loopback. Импорт в SQLite исключён из времени.
 - Для синтетического графа из 25 000 коммитов и 150 000 связей обработка первой страницы в Node VM заняла 78 мс. JSON занимал 8 858 709 байт, RSS всего процесса тестов с jsdom составил 222 МиБ. Эти числа получены за один прогон. Пиковая память мобильного браузера, энергопотребление и скорость на реальном крупном проекте с большим числом PR не измерены.
 
@@ -70,5 +70,5 @@ TeamPulse использует Go, SQLite, html/template и обычный JavaS
 | internal/storage | — | offline.go, offline_test.go |
 | internal/web | web.go, templates/layout.html, templates/login.html, templates/settings.html | pwa.go, pwa_test.go, testdata/sw.test.cjs |
 | internal/web/static | — | manifest.webmanifest, sw.js, pwa.js, pwa.css, offline.html, offline.js, offline.css, offline-db.js, offline-sync.js, offline-view.js, offline-view.css, offline-worker.js |
-| internal/web/static | — | icon-180.png, icon-192.png, icon-512.png, icon-192-maskable.png, icon-512-maskable.png |
+| internal/web/static | — | icon-cat-16.png, icon-cat-32.png, icon-cat-180.png, icon-cat-192.png, icon-cat-512.png, icon-cat-192-maskable.png, icon-cat-512-maskable.png |
 | internal/server | — | offline_test.go, offline_queue_test.go, offline_browser_test.go, testdata/offline_browser.cjs, testdata/offline_firefox.cjs, testdata/offline_view.cjs |
