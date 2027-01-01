@@ -335,4 +335,4 @@ async function main() {
 }
 main().catch(error=>{
   if (controls) controls.textContent = 'Офлайн-хранилище недоступно. '+error.message;
-});
+}).finally(() => { if (app) window.dispatchEvent(new Event('tp-local-view-ready')); });

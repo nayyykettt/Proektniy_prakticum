@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Офлайн-режим · TeamPulse</title>
+<link rel="stylesheet" href="/static/offline-launch.css">
+<script src="/static/offline-launch.js"></script>
 <link rel="manifest" href="/static/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icon-cat-180.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/static/icon-cat-16.png">
@@ -19,6 +21,43 @@
 <script type="module" src="/static/offline.js"></script>
 </head>
 <body>
+<div id="tp-launch" hidden aria-hidden="true">
+<svg xmlns="http://www.w3.org/2000/svg" class="tp-launch-art" width="352" height="196" viewBox="0 0 352 196" role="img" aria-labelledby="tp-launch-name">
+<title id="tp-launch-name">TeamPulse</title>
+<defs>
+  <path id="tp-flow" d="M29 99h20c9 0 13-4 20-12l3-4c7-8 12-11 22-11h163c10 0 15-3 22-11l3-4c7-8 11-12 20-12h21"/>
+  <linearGradient id="tp-rail" gradientUnits="userSpaceOnUse" x1="17" y1="0" x2="335" y2="0">
+    <stop stop-color="#00ABFF" stop-opacity=".25"/><stop offset=".25" stop-color="#008FCC" stop-opacity=".55"/>
+    <stop offset=".75" stop-color="#008FCC" stop-opacity=".55"/><stop offset="1" stop-color="#00ABFF" stop-opacity=".25"/>
+  </linearGradient>
+
+</defs>
+<g fill="none" stroke="url(#tp-rail)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M17 72h318"/><use href="#tp-flow"/>
+</g>
+<g fill="#FFFFFF" stroke="#287AA3" stroke-width="1.4">
+  <circle cx="17" cy="72" r="2.7"/><circle cx="29" cy="99" r="2.7"/>
+  <circle cx="323" cy="45" r="2.7"/><circle cx="335" cy="72" r="2.7"/>
+</g>
+<path class="tp-packet" pathLength="100" d="M29 99h20c9 0 13-4 20-12l3-4c7-8 12-11 22-11h163c10 0 15-3 22-11l3-4c7-8 11-12 20-12h21" fill="none" stroke="#00ABFF" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="9 120"/>
+<g class="tp-tile">
+  <!-- Vector rendition of the project's chosen code-cat. -->
+  <svg x="122" y="18" width="108" height="108" viewBox="0 0 512 512">
+    <rect width="512" height="512" rx="108" fill="#00ABF3"/>
+    <path fill="#B4E9FF" d="M103 216c4-43 10-94 22-119 4-9 9-12 18-7 16 10 47 43 67 65 29-10 61-10 92 0 20-22 51-55 67-65 9-5 14-2 18 7 12 25 18 76 22 119 19 27 30 64 21 101-14 61-78 106-174 106S96 378 82 317c-9-37 2-74 21-101Z"/>
+    <path fill="#FEFEFE" d="M102 215c4-43 10-94 22-119 4-9 10-10 16-6 20 12 51 45 70 64 30-8 61-8 92 0 19-19 50-52 70-64 6-4 12-3 16 6 12 25 18 76 22 119 17 26 28 61 21 92-13 60-78 102-175 102S94 367 81 307c-7-31 4-66 21-92Z"/>
+    <g fill="#AAE6FF"><path d="M125 171c2-17 6-38 12-51 3-7 7-7 12-2 13 12 26 28 35 39 2 4 1 6-3 7-17 7-38 16-51 25-8 5-8-3-5-18Z"/><path d="M387 171c-2-17-6-38-12-51-3-7-7-7-12-2-13 12-26 28-35 39-2 4-1 6 3 7 17 7 38 16 51 25 8 5 8-3 5-18Z"/></g>
+    <g class="tp-eyes" fill="none" stroke="#092030" stroke-width="28" stroke-linejoin="round" stroke-linecap="round">
+      <path d="m201 224-48 37 48 38m109-75 48 37-48 38"/>
+    </g>
+    <path fill="none" stroke="#00B2F7" stroke-width="10" stroke-linecap="round" d="m120 316 38 9m-36 13 37 8m233-30-38 9m36 13-37 8"/>
+    <path fill="#092030" d="M246 320h20c5 0 7 3 4 7l-11 14c-2 3-4 3-6 0l-11-14c-3-4-1-7 4-7Z"/>
+    <path fill="none" stroke="#092030" stroke-width="7" stroke-linecap="round" d="M223 348c7 15 29 12 33-6 4 18 26 21 33 6"/>
+  </svg>
+</g>
+<g class="tp-type"><g fill="#2A2A2D" transform="translate(85.87 166) scale(0.034 -0.034)"><path transform="translate(0 0)" d="M231 0V593H10V707H576V593H355V0Z"/><path transform="translate(551 0)" d="M295 -7Q213 -7 155 27Q98 61 69 121Q39 182 39 262Q39 342 70 404Q100 465 158 500Q215 535 296 535Q356 535 401 514Q446 492 477 455Q507 418 522 371Q537 324 536 272Q535 260 534 248Q533 237 531 224H161Q164 189 179 160Q195 131 224 114Q252 97 295 97Q320 97 343 104Q366 110 383 123Q401 136 407 156H529Q516 99 481 63Q446 27 398 10Q349 -7 295 -7ZM417 315Q417 348 402 375Q387 402 360 418Q332 433 293 433Q251 433 223 416Q195 399 180 372Q165 345 163 315Z"/><path transform="translate(1090 0)" d="M227 -7Q190 -7 157 3Q124 13 98 32Q72 52 56 82Q41 111 41 151Q41 202 61 234Q81 267 115 284Q150 301 194 308Q238 314 286 314H389Q389 349 378 375Q367 400 343 415Q320 430 283 430Q259 430 239 424Q218 419 204 407Q190 396 184 378H59Q66 419 87 449Q108 478 140 497Q172 516 209 525Q247 535 286 535Q363 535 411 505Q460 475 483 419Q506 363 506 284V0H398L395 68Q372 34 340 18Q308 2 278 -2Q248 -7 227 -7ZM251 92Q291 92 322 107Q353 122 372 149Q390 176 390 211V228H262Q247 228 229 226Q211 224 196 217Q181 211 172 197Q162 184 162 162Q162 138 174 123Q187 108 207 100Q228 92 251 92Z"/><path transform="translate(1618 0)" d="M59 0V527H171L179 467Q199 494 222 508Q246 523 271 529Q297 535 320 535Q370 535 406 515Q441 495 461 455Q481 483 506 501Q531 518 559 526Q587 535 618 535Q679 535 716 509Q753 484 770 439Q787 395 787 338V0H665V299Q665 319 663 341Q661 363 652 382Q644 401 628 413Q612 425 583 425Q554 425 536 413Q517 400 506 379Q494 359 489 334Q485 310 485 286V0H363V300Q363 319 360 341Q358 362 351 382Q343 401 326 413Q310 425 281 425Q239 425 218 402Q196 379 188 346Q181 313 181 283V0Z"/><path transform="translate(2424 0)" d="M79 0V707H345Q425 707 484 683Q542 658 575 605Q607 552 607 466Q607 384 571 329Q535 274 473 247Q411 219 331 219H204V0ZM204 331H329Q398 331 440 364Q482 397 482 468Q482 530 447 561Q412 593 339 593H204Z"/><path transform="translate(3035 0)" d="M292 -7Q178 -7 117 52Q57 111 57 232V527H179V240Q179 198 191 167Q202 136 228 120Q253 103 292 103Q334 103 358 120Q383 138 393 169Q403 200 403 240V527H525V232Q525 108 464 51Q402 -7 292 -7Z"/><path transform="translate(3582 0)" d="M59 0V707H181V0Z"/><path transform="translate(3787 0)" d="M261 -7Q223 -7 185 1Q148 9 115 27Q82 46 60 78Q38 110 31 158H154Q162 136 180 123Q197 109 221 102Q244 96 267 96Q281 96 297 98Q314 100 328 106Q343 112 352 124Q361 135 361 154Q361 171 352 181Q343 191 328 198Q312 204 291 208Q266 215 241 219Q215 223 190 229Q153 238 120 255Q87 271 67 301Q47 330 47 379Q47 421 64 450Q81 480 111 499Q141 517 179 526Q217 535 257 535Q311 535 355 518Q399 501 428 466Q458 431 464 377H348Q343 402 317 417Q292 432 253 432Q239 432 224 430Q209 428 195 422Q182 416 173 405Q165 394 165 378Q165 363 173 352Q181 340 196 333Q212 326 233 321Q266 314 303 307Q340 300 367 293Q399 284 425 268Q451 251 466 225Q480 198 480 157Q480 109 461 77Q441 45 409 27Q377 9 338 1Q299 -7 261 -7Z"/><path transform="translate(4263 0)" d="M295 -7Q213 -7 155 27Q98 61 69 121Q39 182 39 262Q39 342 70 404Q100 465 158 500Q215 535 296 535Q356 535 401 514Q446 492 477 455Q507 418 522 371Q537 324 536 272Q535 260 534 248Q533 237 531 224H161Q164 189 179 160Q195 131 224 114Q252 97 295 97Q320 97 343 104Q366 110 383 123Q401 136 407 156H529Q516 99 481 63Q446 27 398 10Q349 -7 295 -7ZM417 315Q417 348 402 375Q387 402 360 418Q332 433 293 433Q251 433 223 416Q195 399 180 372Q165 345 163 315Z"/></g><path d="M0 -6V6M-6 0H6" transform="translate(259.13 155.8)" fill="none" stroke="#00ABFF" stroke-width="3" stroke-linecap="round"/></g>
+</svg>
+</div>
 <header class="topbar">
   <div class="wrap topbar-in pwa-header">
     <a class="brand" href="/offline">TeamPulse<span class="brand-plus" aria-hidden="true">+</span></a>
@@ -28,7 +67,12 @@
 </header>
 <div class="wrap pwa-tools"><div id="offline-controls"></div></div>
 <main class="page wrap" id="offline-app">
-  <noscript>Для доступа к локальной базе TeamPulse включите JavaScript.</noscript>
+  <div class="tp-start-fallback">
+    <h1>Офлайн-режим</h1>
+    <p>Здесь открываются сохранённые на устройстве проекты.</p>
+    <a href="/projects">Открыть проекты на сервере</a>
+    <noscript><p>Для доступа к локальной базе TeamPulse включите JavaScript.</p></noscript>
+  </div>
 </main>
 </body>
 </html>

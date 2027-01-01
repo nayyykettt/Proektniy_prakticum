@@ -11,7 +11,7 @@ test:           ## Модульные и HTTP-тесты
 	go test -race ./...
 
 test-ui:        ## jsdom, Chrome и Firefox при наличии TEAMPULSE_CHROME_BIN и TEAMPULSE_FIREFOX_BIN
-	node --test internal/web/testdata/sw.test.cjs internal/server/testdata/offline_view.cjs
+	node --test internal/web/testdata/sw.test.cjs internal/web/testdata/launch.test.cjs internal/server/testdata/offline_view.cjs
 	go test -tags reviewui -count=1 -run '^Test.*(UI|Browser)$$' -v ./internal/server
 
 test-integration: ## Сценарий с реальным публичным репозиторием (нужен интернет)

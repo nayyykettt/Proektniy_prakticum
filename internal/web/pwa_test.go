@@ -49,7 +49,7 @@ func TestPWAShell(t *testing.T) {
 		}
 	}
 	t.Logf("anonymous shell: %d files, %d bytes", len(assets), total)
-	for _, path := range []string{"/offline", "/static/offline.js", "/static/offline.css", "/static/offline-worker.js", "/static/manifest.webmanifest"} {
+	for _, path := range []string{"/offline", "/static/offline.js", "/static/offline.css", "/static/offline-launch.js", "/static/offline-launch.css", "/static/offline-worker.js", "/static/manifest.webmanifest"} {
 		if assets[path] == "" {
 			t.Errorf("missing %s", path)
 		}
@@ -59,15 +59,22 @@ func TestPWAShell(t *testing.T) {
 		t.Fatal("offline shell must be anonymous")
 	}
 
+	if !strings.Contains(shell, `id="tp-launch" hidden aria-hidden="true"`) ||
+		!strings.Contains(shell, `/static/offline-launch.css`) || !strings.Contains(shell, `/static/offline-launch.js`) ||
+		!strings.Contains(shell, `class="tp-launch-art"`) {
+		t.Fatal("missing startup vector or fail-open hiding")
+	}
 	var manifest struct {
-		StartURL string `json:"start_url"`
-		Display  string
-		Icons    []struct{ Src, Sizes, Purpose string }
+		StartURL   string `json:"start_url"`
+		ID         string `json:"id"`
+		Background string `json:"background_color"`
+		Display    string
+		Icons      []struct{ Src, Sizes, Purpose string }
 	}
 	if err := json.Unmarshal(get("/static/manifest.webmanifest").Body.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.StartURL != "/offline" || manifest.Display != "standalone" {
+	if manifest.ID != "/offline" || manifest.StartURL != "/offline" || manifest.Display != "standalone" || manifest.Background != "#ffffff" {
 		t.Fatalf("invalid standalone manifest: %+v", manifest)
 	}
 	found := map[string]bool{}
@@ -78,7 +85,7 @@ func TestPWAShell(t *testing.T) {
 		}
 		found[icon.Purpose+icon.Sizes] = true
 	}
-	for _, key := range []string{"any192x192", "any512x512", "maskable512x512"} {
+	for _, key := range []string{"any192x192", "any512x512", "maskable512x512", "any1024x1024", "maskable1024x1024"} {
 		if !found[key] {
 			t.Errorf("missing icon: %s", key)
 		}

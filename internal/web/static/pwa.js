@@ -2,11 +2,12 @@
   const tools = document.querySelector(".pwa-tools");
   const color = document.querySelector('meta[name="theme-color"]');
   function reflectTheme() {
+    if (document.documentElement.dataset.tpLaunch) return;
     color.content = document.documentElement.dataset.theme === "dark" ? "#0e2639" : "#ffffff";
   }
   reflectTheme();
   new MutationObserver(reflectTheme).observe(document.documentElement, {
-    attributes: true, attributeFilter: ["data-theme"]
+    attributes: true, attributeFilter: ["data-theme","data-tp-launch"]
   });
 
   function action(label) {
