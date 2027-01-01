@@ -25,6 +25,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route := func(pattern string, fn http.HandlerFunc) {
 		mux.Handle(pattern, h.Auth.API(h.owned(fn)))
 	}
+	route("GET /api/offline", h.browserOnly(h.offlineSession))
+	route("GET /api/projects/{id}/offline", h.browserOnly(h.offline))
+	route("PUT /api/projects/{id}/offline/{iid}", h.browserOnly(h.offlineReview))
 	route("GET /api/projects", h.listProjects)
 	route("POST /api/projects", h.createProject)
 	route("GET /api/projects/{id}", h.getProject)
@@ -32,6 +35,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("DELETE /api/projects/{id}", h.deleteProject)
 	route("POST /api/projects/{id}/sync", h.sync)
 
+	mux.Handle("POST /api/projects/{id}/reviews", h.Auth.API(http.HandlerFunc(h.flow)))
+	mux.HandleFunc("POST /hooks/github/{id}", h.githubHook)
 	route("GET /api/projects/{id}/pulls", h.pulls)
 	route("POST /api/projects/{id}/pulls/sync", h.pulls)
 	route("POST /api/projects/{id}/pulls/{iid}/sync", h.pulls)

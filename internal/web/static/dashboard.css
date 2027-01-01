@@ -1,0 +1,198 @@
+/* The project's established Overview and Analytics surfaces, restored from the
+ * deployed workspace (four rounded KPI cards, neutral page, original spacing).
+ * Scope these rules to the dashboard tabs; leave global navigation and team/
+ * individual author views untouched. */
+/* Match the approved canvas of the other project pages in both themes. */
+body:has(.page .dashboard-metrics) { background: var(--canvas); }
+main.page:has(.dashboard-metrics) { max-width: 1280px; }
+:root:not([data-theme=dark]) main.page:has(.dashboard-metrics) {
+  --ink: #2a2a2d;
+  --surface: #f4f4f4;
+  --line: #d9d9d9;
+  --radius: 24px;
+  color: var(--ink);
+}
+
+main.page .dashboard-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+}
+main.page .dashboard-metrics > .metricbox {
+  display: block;
+  padding: 20px 24px;
+  background: var(--surface);
+  border-radius: 24px;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.5;
+}
+/* Neutral KPI cards stay white against the light-gray page canvas. */
+:root:not([data-theme=dark]) main.page .dashboard-metrics > .metricbox:not(:first-child) {
+  background: #fff;
+}
+main.page .dashboard-metrics > .metricbox:first-child {
+  background: var(--accent);
+  color: #fff;
+}
+main.page .dashboard-metrics > .metricbox strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 44px;
+  line-height: 1.15;
+  letter-spacing: -2px;
+  font-weight: 500;
+  color: inherit;
+}
+main.page .dashboard-metrics > .metricbox small {
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+main.page:has(.dashboard-metrics) > .empty {
+  background: transparent;
+  border-radius: 0;
+  padding: 48px 0;
+}
+main.page > .dashboard-analytics-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 26px 0 22px;
+}
+main.page > .dashboard-analytics-heading h1 {
+  font-size: 48px;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -2px;
+  margin: 0 auto 0 0;
+}
+main.page .dashboard-analytics-heading > .period {
+  position: relative;
+  max-width: 100%;
+}
+main.page .dashboard-analytics-heading > .period .filterbar {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  width: min(570px, 92vw);
+  margin: 0;
+}
+main.page .dashboard-analytics-heading > form,
+main.page .dashboard-analytics-heading > .status { align-self: center; }
+
+main.page .dashboard-overview-panel {
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+main.page .dashboard-overview-panel > section {
+  border-top: 0;
+  min-width: 0;
+}
+main.page .dashboard-overview-panel > .weekly { order: 0; }
+main.page .dashboard-overview-panel .subheading {
+  margin: 28px 0 16px;
+}
+main.page .dashboard-overview-panel .subheading h2 {
+  font-size: 30px;
+  letter-spacing: -1px;
+  line-height: 1.2;
+}
+main.page .dashboard-overview-panel :is(.riskpanel, .trendpanel) {
+  background: var(--surface);
+  border-radius: 24px;
+}
+main.page .dashboard-overview-panel .riskpanel { padding: 7px 24px; }
+main.page .dashboard-overview-panel .trendpanel { padding: 20px 24px; min-height: 224px; }
+main.page .dashboard-overview-panel .weekly .chart-box { height: 194px; }
+main.page .dashboard-overview-panel .riskrow { padding: 15px 0; align-items: center; gap: 18px; }
+main.page .dashboard-overview-panel .riskrow span {
+  color: var(--accent-deep);
+  font-size: 23px;
+  white-space: nowrap;
+}
+main.page .dashboard-overview-panel .riskrow p { font-size: 14px; margin-top: 3px; }
+
+main.page:has(.dashboard-analytics-metrics) > :where(.dashboard-analytics-layout) > .split {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 48px;
+  padding: 48px 0;
+  margin: 0;
+  background: transparent;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+main.page:has(.dashboard-analytics-metrics) :where(.dashboard-analytics-layout) .block:not(.compactline) {
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+}
+main.page:has(.dashboard-analytics-metrics) :where(.dashboard-analytics-layout) .compactline {
+  padding: 16px 24px;
+  background: var(--surface);
+  border: 0;
+  border-radius: 24px;
+  margin: 12px 0;
+}
+main.page:has(.dashboard-analytics-metrics) .panel {
+  padding: 32px;
+  gap: 20px;
+  border-radius: 24px;
+  background: var(--surface);
+}
+main.page:has(.dashboard-analytics-metrics) .panel .chart-box { height: 240px; }
+main.page .dashboard-secondary {
+  margin-top: 20px;
+  color: var(--muted);
+}
+main.page .dashboard-secondary summary { cursor: pointer; }
+main.page .dashboard-delivery-summary {
+  margin: 12px 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+.dashboard-delivery-summary > div { min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.dashboard-delivery-summary dt { font-size: 14px; color: var(--muted); }
+.dashboard-delivery-summary dd { font-size: 22px; color: var(--ink); font-weight: 500; margin: 2px 0 0; }
+
+@media (max-width: 1080px) {
+  main.page .dashboard-metrics { gap: 10px; }
+  main.page .dashboard-metrics > .metricbox { padding: 16px; font-size: 14px; border-radius: 20px; }
+  main.page .dashboard-metrics > .metricbox strong { font-size: 34px; }
+  main.page > .dashboard-analytics-heading { flex-wrap: wrap; gap: 8px; }
+  main.page > .dashboard-analytics-heading h1 { font-size: 36px; }
+  main.page .dashboard-analytics-heading:has(.period[open]) > .period { order: 3; width: 100%; }
+  main.page .dashboard-analytics-heading > .period .filterbar { position: static; width: 100%; margin-top: 8px; }
+  main.page .dashboard-overview-panel { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  main.page .dashboard-overview-panel .trendpanel { padding: 18px 24px; }
+  main.page .dashboard-overview-panel .subheading h2 { font-size: 25px; }
+  main.page .dashboard-overview-panel .riskrow { padding: 12px 0; }
+  main.page:has(.dashboard-analytics-metrics) > :where(.dashboard-analytics-layout) > .split { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 760px) {
+  main.page .dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page .dashboard-metrics > .metricbox { padding: 12px 14px; font-size: 13px; border-radius: 16px; }
+  main.page .dashboard-metrics > .metricbox strong { font-size: 30px; margin-top: 2px; }
+  main.page .dashboard-metrics > .metricbox small { font-size: 14px; }
+  main.page > .dashboard-analytics-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 16px 0; }
+  main.page > .dashboard-analytics-heading h1 { font-size: 32px; letter-spacing: -1px; grid-area: 1 / 1; }
+  main.page .dashboard-analytics-heading > form,
+  main.page .dashboard-analytics-heading > .status { grid-area: 1 / 2; }
+  main.page .dashboard-analytics-heading > .period { grid-column: 1 / -1; grid-row: 2; max-width: 100%; }
+  main.page .dashboard-analytics-heading > .period summary { width: 100%; white-space: normal; }
+  main.page .dashboard-analytics-heading .btn { font-size: 13px; min-height: 40px; padding: 8px 12px; }
+  main.page .dashboard-overview-panel .subheading { margin: 20px 0 12px; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+  main.page .dashboard-overview-panel .subheading h2 { font-size: 22px; letter-spacing: -.7px; }
+  main.page .dashboard-overview-panel .riskpanel { padding: 2px 14px; border-radius: 18px; }
+  main.page .dashboard-overview-panel .riskrow { align-items: start; gap: 10px; }
+  main.page .dashboard-overview-panel .riskrow span { font-size: 16px; }
+  main.page .dashboard-overview-panel .trendpanel { padding: 16px; gap: 8px; }
+  main.page:has(.dashboard-analytics-metrics) .panel { padding: 16px; border-radius: 16px; }
+  main.page .dashboard-delivery-summary { grid-template-columns: minmax(0, 1fr); }
+}

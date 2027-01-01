@@ -21,6 +21,39 @@ func newStore(t *testing.T) *Store {
 	return s
 }
 
+func TestUserCommitWeeks(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	for _, login := range []string{"alice", "bob"} {
+		user, err := s.CreateUser(ctx, login, "hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := domain.Project{Name: "demo", OwnerID: user.ID, RepoURL: "repo"}
+		if err := s.CreateProject(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveCommits(ctx, p.ID, []domain.Commit{
+			{SHA: "early", AuthoredAt: start.Add(-time.Second)},
+			{SHA: "start", AuthoredAt: start},
+			{SHA: "merge", AuthoredAt: start, IsMerge: true},
+			{SHA: "second", AuthoredAt: start.AddDate(0, 0, 7)},
+			{SHA: "last", AuthoredAt: start.AddDate(0, 0, 14).Add(-time.Second)},
+			{SHA: "late", AuthoredAt: start.AddDate(0, 0, 14)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.UserCommitWeeks(ctx, user.ID, start, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if counts := got[p.ID]; len(got) != 1 || len(counts) != 2 || counts[0] != 1 || counts[1] != 2 {
+			t.Fatalf("история коммитов %s: %v", login, got)
+		}
+	}
+}
+
 func TestProjectCRUD(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)

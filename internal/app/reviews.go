@@ -75,6 +75,14 @@ func (a *App) ReviewPeriod(ctx context.Context, id int64, now time.Time, days in
 	if err != nil {
 		return ReviewBoard{}, err
 	}
+	var visibility struct{ Hidden map[int]time.Time }
+	if _, err := a.Store.ReadFlow(ctx, id, &visibility, false); err != nil {
+		return ReviewBoard{}, err
+	}
+	pulls = slices.DeleteFunc(pulls, func(pr *domain.Pull) bool {
+		_, hidden := visibility.Hidden[pr.IID]
+		return hidden
+	})
 	b := ReviewBoard{People: map[string]*Reviewer{}, Rows: []*PullRow{}, Config: cfg, Updated: meta.Updated, Warning: meta.Warning, From: now.AddDate(0, 0, -days), To: now}
 	if p.Provider == domain.ProviderT1Code {
 		b.Provider = "Т1 Код"
@@ -135,6 +143,8 @@ func (a *App) ReviewPeriod(ctx context.Context, id int64, now time.Time, days in
 	idx := buildReviewIndex(pulls)
 	for _, r := range b.Rows {
 		r.Ranking, r.ReviewData = rankPull(r.Pull, idx, b.People, cfg)
+		// These private ranking inputs are not rendered in the file graph.
+		r.Stack, r.DirectoryHistory = nil, nil
 	}
 	return b, nil
 }
@@ -310,6 +320,47 @@ func (a *App) ReviewSettings(ctx context.Context, id int64, c domain.ReviewConfi
 }
 
 func (a *App) AssignReview(ctx context.Context, id int64, iid int, actor string, before, after []string, publish bool) error {
+	return a.assignReview(ctx, id, iid, actor, before, after, publish, "", "")
+}
+
+// OfflineReview сохраняет только внутреннее назначение. Повтор после
+// потери ответа распознаётся по журналу под той же блокировкой проекта.
+func (a *App) OfflineReview(ctx context.Context, id int64, iid int, actor string, before, after []string, operation, head string) error {
+	if operation == "" || slices.Equal(before, after) {
+		return domain.ErrInvalid
+	}
+	return a.assignReview(ctx, id, iid, actor, before, after, false, operation, head)
+}
+
+func (a *App) assignReview(ctx context.Context, id int64, iid int, actor string, before, after []string, publish bool, operation, head string) error {
+	p, err := a.Store.GetProject(ctx, id)
+	if err != nil {
+		return err
+	}
+	if publish && p.Provider != domain.ProviderT1Code && provider.NewGitHub(p.RepoURL, "") != nil {
+		// Local selections remain available to the file graph, but only
+		// confirmed GitHub changes become new assignments with deadlines.
+		q := FlowRequest{IID: iid, Action: "cancel", legacy: true, before: before}
+		for _, k := range after {
+			if !slices.Contains(before, k) {
+				if q.Login != "" {
+					return invalid("назначайте по одному ревьюеру")
+				}
+				q.Action = "assign"
+				q.Login = k
+			}
+		}
+		for _, k := range before {
+			if !slices.Contains(after, k) {
+				if q.replace != "" {
+					return invalid("снимайте по одному назначению")
+				}
+				q.replace = k
+			}
+		}
+		_, err = a.ReviewFlow(ctx, p, actor, true, q)
+		return err
+	}
 	if !a.acquire(id) {
 		return domain.ErrSyncActive
 	}
@@ -322,6 +373,19 @@ func (a *App) AssignReview(ctx context.Context, id int64, iid int, actor string,
 		if r.IID != iid {
 			continue
 		}
+		if operation != "" {
+			for _, e := range r.Audit {
+				if e.Operation == operation {
+					if e.Actor == actor && slices.Equal(e.Before, before) && slices.Equal(e.After, after) {
+						return nil
+					}
+					return domain.ErrConflict
+				}
+			}
+			if head != r.HeadSHA {
+				return invalid("версия PR изменилась")
+			}
+		}
 		if !r.Active || !slices.Equal(before, r.Assigned) {
 			return invalid("состояние PR изменилось, обновите очередь")
 		}
@@ -332,7 +396,7 @@ func (a *App) AssignReview(ctx context.Context, id int64, iid int, actor string,
 			}
 			seen[k] = true
 		}
-		entry := domain.Assignment{IID: iid, Actor: actor, At: time.Now().UTC(), Before: before, After: after, Mode: "local"}
+		entry := domain.Assignment{Operation: operation, IID: iid, Actor: actor, At: time.Now().UTC(), Before: before, After: after, Mode: "local"}
 		if publish {
 			if !b.CanPublish {
 				return invalid("нет подключения с токеном")
@@ -345,16 +409,11 @@ func (a *App) AssignReview(ctx context.Context, id int64, iid int, actor string,
 			if err != nil {
 				return err
 			}
-			var client provider.ReviewerAssigner
-			if p.Provider == domain.ProviderT1Code {
-				v, err := a.NewProvider(p, token)
-				if err != nil {
-					return err
-				}
-				client, _ = v.(provider.ReviewerAssigner)
-			} else {
-				client = provider.NewGitHub(p.RepoURL, token)
+			v, err := a.NewProvider(p, token)
+			if err != nil {
+				return err
 			}
+			client, _ := v.(provider.ReviewerAssigner)
 			if client == nil {
 				return invalid("назначение не поддерживается")
 			}

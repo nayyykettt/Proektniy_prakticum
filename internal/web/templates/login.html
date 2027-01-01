@@ -1,22 +1,30 @@
 {{define "pageHead"}}
 <script src="{{asset "auth-switch.js"}}" defer></script>
 <script src="{{asset "auth-video.js"}}" defer></script>
+<script type="module" src="{{asset "offline.js"}}"></script>
 {{end}}
 {{define "content"}}
 {{$register := eq .Mode "register"}}
 <div class="auth">
   <div class="auth-art" aria-hidden="true">
-    <img src="{{asset "auth-wave-poster.jpg"}}" alt="" loading="lazy">
-    <video autoplay muted loop playsinline hidden data-src="{{asset "TeamPulse-T1-wave.mp4"}}"
-      poster="{{asset "auth-wave-poster.jpg"}}"></video>
+    <div class="auth-intro">
+      {{if $register}}
+      <strong>Создайте аккаунт<br>в TeamPulse</strong>
+      <p>Следите за изменениями кода, ревью и выпусками в одном месте.</p>
+      {{else}}
+      <strong>Войдите<br>в TeamPulse</strong>
+      <p>Откройте проекты и посмотрите, как работает ваша команда.</p>
+      {{end}}
+    </div>
+    <img src="{{asset "auth-wave.png"}}" alt="" loading="lazy">
+    <video muted playsinline preload="none" hidden data-src="{{asset "auth-wave.mp4"}}"></video>
   </div>
 
   <section class="auth-main">
-    <div class="auth-mlogo"><span class="brand">{{template "logo"}}</span></div>
     <div class="auth-box">
       <nav class="seg auth-switch" aria-label="Вход или регистрация">
-        <a href="/login{{with .Next}}{{if ne . "/"}}?next={{.}}{{end}}{{end}}" draggable="false" {{if eq .Mode "login"}}aria-current="page"{{end}}>Вход</a>
-        <a href="/register{{with .Next}}{{if ne . "/"}}?next={{.}}{{end}}{{end}}" draggable="false" {{if eq .Mode "register"}}aria-current="page"{{end}}>Регистрация</a>
+        <a href="/login{{if ne .Next "/"}}?next={{.Next}}{{end}}" draggable="false" {{if not $register}}aria-current="page"{{end}}>Вход</a>
+        <a href="/register{{if ne .Next "/"}}?next={{.Next}}{{end}}" draggable="false" {{if $register}}aria-current="page"{{end}}>Регистрация</a>
         <span class="auth-selection" aria-hidden="true"></span>
       </nav>
 
@@ -34,30 +42,30 @@
         {{if not $register}}{{with .Flash}}<div class="alert ok" role="status">{{.}}</div>{{end}}{{end}}
         {{with .Error}}<div class="alert err" role="alert">{{.}}</div>{{end}}
         <label class="field">Логин
-          <input name="login" value="{{.Login}}" required autocomplete="username" autocapitalize="off" spellcheck="false" aria-describedby="login-hint"
+          <input placeholder=" " name="login" value="{{.Login}}" required autocomplete="username" autocapitalize="off" spellcheck="false" aria-describedby="login-hint"
             {{if $register}}minlength="{{.Rules.MinLogin}}" maxlength="{{.Rules.MaxLogin}}" pattern="[A-Za-z0-9._\-]+"{{end}}>
           <span class="hint" id="login-hint">{{.Rules.MinLogin}}–{{.Rules.MaxLogin}} символов: латинские буквы, цифры, . _ -</span>
         </label>
         <label class="field">Пароль
           {{if $register}}
-          <input type="password" name="password" id="password" required autocomplete="new-password"
+          <input placeholder=" " type="password" name="password" id="password" required autocomplete="new-password"
             minlength="{{.Rules.MinPassword}}" maxlength="{{.Rules.MaxPassword}}" aria-describedby="password-hint">
           <span class="hint" id="password-hint">Не короче {{.Rules.MinPassword}} символов</span>
           {{else}}
-          <input type="password" name="password" required autocomplete="current-password">
+          <input placeholder=" " type="password" name="password" required autocomplete="current-password">
           {{end}}
         </label>
         {{if $register}}
         <label class="field">Повторите пароль
-          <input type="password" name="password_confirm" id="password-confirm" required autocomplete="new-password"
+          <input placeholder=" " type="password" name="password_confirm" id="password-confirm" required autocomplete="new-password"
             maxlength="{{.Rules.MaxPassword}}" aria-describedby="confirm-hint">
           <span class="hint" id="confirm-hint" aria-live="polite">Введите пароль ещё раз</span>
         </label>
         <button type="submit" class="btn-wide">Зарегистрироваться <span aria-hidden="true">→</span></button>
-        <p class="auth-foot">Уже есть аккаунт? <a href="/login">Войдите</a>.</p>
+        <p class="auth-foot">Уже есть аккаунт? <a href="/login{{if ne .Next "/"}}?next={{.Next}}{{end}}">Войдите</a>.</p>
         {{else}}
         <button type="submit" class="btn-wide">Войти <span aria-hidden="true">→</span></button>
-        <p class="auth-foot">Нет аккаунта? <a href="/register">Зарегистрируйтесь</a> — это займёт минуту.</p>
+        <p class="auth-foot">Нет аккаунта? <a href="/register{{if ne .Next "/"}}?next={{.Next}}{{end}}">Зарегистрируйтесь</a> — это займёт минуту.</p>
         {{end}}
       </form>
       {{if $register}}<script src="{{asset "auth.js"}}"></script>{{end}}

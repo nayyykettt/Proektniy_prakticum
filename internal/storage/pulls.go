@@ -98,3 +98,19 @@ func (s *Store) RecordAssignment(ctx context.Context, id int64, a domain.Assignm
 	_, err = s.db.ExecContext(ctx, "INSERT INTO pull_assignments(project_id,iid,entry) VALUES(?,?,?)", id, a.IID, string(b))
 	return err
 }
+
+func (s *Store) CachedPull(ctx context.Context, id int64, iid int) (*domain.Pull, error) {
+	var data string
+	err := s.db.QueryRowContext(ctx, "SELECT snapshot FROM pull_cache WHERE project_id=? AND iid=?", id, iid).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var pr domain.Pull
+	if err = json.Unmarshal([]byte(data), &pr); err != nil {
+		return nil, err
+	}
+	return &pr, nil
+}

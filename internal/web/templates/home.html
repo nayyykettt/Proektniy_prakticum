@@ -1,0 +1,38 @@
+{{define "content"}}
+<div class="landing">
+  <header class="topbar"><div class="wrap topbar-in">
+    <a class="brand" href="/">{{template "logo"}}</a>
+    {{if .SignedIn}}<a href="/projects" class="btn btn-accent">Мои проекты</a>
+    {{else}}<a href="/login" class="btn btn-accent">Войти</a>{{end}}
+  </div></header>
+  <section class="cover">
+    <div>
+      <h1>TeamPulse</h1>
+      <h2>Аналитика командной разработки</h2>
+      <p>Следите за изменениями в коде, распределяйте ревью и сравнивайте результаты выпусков.</p>
+      <a class="btn btn-accent btn-lg" href="/projects">Открыть проекты →</a>
+    </div>
+    <img alt="" src="{{asset "cover.svg"}}">
+  </section>
+  <section class="events wrap" aria-label="Пример проекта">
+    <a href="/projects?section=team">Команда<strong>Вклад разработчиков</strong>8 участников и 94 ревью за последние 12 недель</a>
+    <a href="/projects">Пример проекта<strong>Orbit API</strong>Коммиты, поставки и качество кода</a>
+    <a href="/projects?section=graph">Ревью<strong>Три запроса ждут ревью больше двух дней</strong>27 декабря 2026</a>
+  </section>
+  <section class="metrics"><h2>Orbit API в цифрах · пример</h2>
+    <div><strong>528</strong>Коммитов за 12 недель</div><div><strong>86 из 100</strong>Индекс качества разработки</div>
+    <div><strong>8</strong>Разработчиков в команде</div><div><strong>18 ч</strong>Среднее время до слияния</div>
+    <div><strong>20</strong>Выпусков за период</div><div><strong>12</strong>Открытых Pull Requests</div>
+  </section>
+  <section class="directions"><div>
+    <h2>Инструменты для команды разработки</h2>
+    <p>От первого коммита до выпуска. Выберите раздел, чтобы посмотреть данные проекта.</p>
+    <nav>
+      <a href="/projects">Проекты</a><a href="/projects?section=analytics">Аналитика</a>
+      <a href="/projects?section=team">Команда</a><a href="/projects?section=graph">Граф PR</a>
+      <a href="/projects?section=board">Доска задач</a><a href="/projects?section=reports">Отчёты</a>
+      <a href="/projects?section=delivery">Журнал поставки</a><a href="/projects?section=agents">Разработка с ИИ</a>
+    </nav>
+  </div></section>
+</div>
+{{end}}

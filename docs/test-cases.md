@@ -68,7 +68,7 @@
 | ID | Область | Предусловия | Шаги | Ожидаемый результат | Тип | Автотест |
 |---|---|---|---|---|---|---|
 | TC-35 | Изоляция аккаунтов | Два зарегистрированных пользователя | Открыть проект другого пользователя через UI и API | Чужой проект возвращает 404, изменение невозможно | auto | internal/server/server_test.go::TestProjectsIsolatedBetweenUsers |
-| TC-36 | Без авторизации | Нет сессии | Открыть `/` без входа | Редирект на `/login`; API без токена — 401 | auto | internal/server/server_test.go::TestRegistrationAndLogin |
+| TC-36 | Без авторизации | Нет сессии | Открыть `/`, затем `/projects` и `/register` | Главная доступна, проекты ведут на вход с сохранением адреса, формы без меню проекта. API без токена возвращает 401 | auto | internal/server/server_test.go::TestRegistrationAndLogin |
 | TC-37 | CSRF | Сессия владельца | POST без токена csrf | Отклонено | auto | internal/server/server_test.go::TestRegistrationAndLogin |
 | TC-38 | Open redirect | — | Вход с `next=//evil.example` | Редирект только на локальный путь | auto | internal/server/server_test.go::TestRegistrationAndLogin |
 | TC-39 | Сессия и шифрование токенов | — | Создать/проверить сессию; зашифровать и расшифровать токен провайдера | Подпись проверяется, подделка отвергается, round-trip успешен | auto | internal/secure/secure_test.go::TestSession; ::TestEncryptRoundTrip |
@@ -128,3 +128,15 @@
 | Первый аккаунт в базе со старыми проектами | Старые проекты не передаются | `internal/storage/users_test.go::TestUsersAndProjectOwnership` |
 | Период, команда, пустой срез, ошибка ветки | Форма и сохранённый отчёт совпадают со срезом; есть переход к данным и настройкам | `internal/server/server_test.go::TestReviewUserFlows` |
 | Карточка без входа | Видны данные только одного автора; подделка, истёкшая ссылка и cookie-сессия как ссылка отвергаются; API и POST недоступны | `internal/server/server_test.go::TestSharedContribution` |
+
+## Регрессия трёх режимов Графа PR и адаптивного интерфейса
+
+`make test` проверяет Go и HTTP с `-race`. Тесты интерфейса используют временную базу и синтетические репозитории. Действия не отправляются внешним провайдерам.
+
+Для запуска подойдут Node.js 22+ и jsdom 26. При установке jsdom вне проекта укажите в `NODE_PATH` путь к каталогу `node_modules`. Если пропустить `TEAMPULSE_CHROME_BIN`, выполнятся только сценарии jsdom.
+
+```sh
+NODE_PATH=/path/to/node_modules TEAMPULSE_CHROME_BIN=/path/to/chromium make test-ui
+```
+
+Проверяем первый активный PR, режим без активных PR, историю и переименования файлов, запоздалые ответы при смене режима, очередь и диалог назначения. Также проверяем сохранение периода и команды при переходах, обе темы, каталог и доску на узких экранах, формы входа и регистрации, CSRF и изоляцию проектов.

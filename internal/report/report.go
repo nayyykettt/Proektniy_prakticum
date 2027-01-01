@@ -26,6 +26,9 @@ import (
 // Data — всё содержимое отчёта. Сохраняется в БД как JSON, поэтому
 // старый отчёт можно перевыгрузить в любом формате без пересчёта.
 type Data struct {
+	// ScreenTheme is a display preference, not part of the archived report.
+	ScreenTheme      string                    `json:"-"`
+	PreviousQuality  *analysis.QualityScore    `json:"-"`
 	Project          domain.Project            `json:"project"`
 	Scope            string                    `json:"scope"` // «Весь проект», «Команда Backend», «Разработчик Иван»
 	Period           domain.Period             `json:"period"`

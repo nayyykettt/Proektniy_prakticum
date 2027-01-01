@@ -1,7 +1,6 @@
 package web
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
@@ -33,15 +32,18 @@ func (h *Handler) reports(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	teams, _ := h.App.Store.ListTeams(r.Context(), p.ID)
+	teams, err := h.App.Store.ListTeams(r.Context(), p.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	v := reportsView{Base: h.base(r, "Отчёты — "+p.Name), Filter: f, Teams: teams, Reports: rs, TeamMap: map[int64]string{}}
 	for _, t := range teams {
 		v.TeamMap[t.ID] = t.Name
 	}
 	v.Project, v.Tab = p, "reports"
-	v.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
-	v.BoardURL = fmt.Sprintf("/projects/%d/board?%s", p.ID, f.Query())
-	v.ReportsURL = fmt.Sprintf("/projects/%d/reports?%s", p.ID, f.Query())
+	v.Links = f.projectLinks(p.ID)
+
 	if f.TeamID != 0 {
 		if _, err := h.App.Store.GetTeam(r.Context(), p.ID, f.TeamID); err != nil {
 			h.fail(w, r, err)
@@ -71,7 +73,7 @@ func (h *Handler) createReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := Filter{From: period.From.Format("2006-01-02"), To: period.To.Add(-time.Second).Format("2006-01-02"), TeamID: teamID}
-	redirect(w, r, fmt.Sprintf("/projects/%d/reports?%s", p.ID, f.Query()), "report")
+	redirect(w, r, f.projectLinks(p.ID).Reports, "report")
 }
 
 func (h *Handler) report(w http.ResponseWriter, r *http.Request) {

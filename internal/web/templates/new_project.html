@@ -1,0 +1,51 @@
+{{define "content"}}
+<nav class="trail" aria-label="Путь"><a href="/projects">Проекты</a> / <a href="/projects/new" aria-current="page">Новый проект</a></nav>
+<section class="catalog-heading">
+  <div>
+    <h1 class="display-xl">Новый проект</h1>
+    <p>Подключите Git-репозиторий, чтобы построить первый отчёт.</p>
+  </div>
+  <a class="btn catalog-action" href="/projects">Все проекты</a>
+</section>
+
+<form method="post" action="/projects" id="new-project">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <section>
+    <h2>Репозиторий</h2>
+    <label class="field">Название
+      <input name="name" required maxlength="100" value="{{.Form.Name}}" placeholder="Orbit API">
+    </label>
+    <label class="field">Адрес Git-репозитория
+      <input name="repo_url" required value="{{.Form.RepoURL}}" placeholder="https://git.example.org/orbit/api.git">
+    </label>
+    <label class="field">Ветка
+      <input name="branch" value="{{.Form.Branch}}" placeholder="По умолчанию — основная">
+    </label>
+    <label class="field">Токен доступа
+      <input type="password" name="token" autocomplete="off" maxlength="500" aria-describedby="token-hint">
+      <span class="hint" id="token-hint">Для приватных репозиториев и Т1 Код</span>
+    </label>
+  </section>
+  <section>
+    <h2>Интеграция</h2>
+    <label class="field">Платформа
+      <select name="provider">
+        <option value="none" {{if ne .Form.Provider "t1code"}}selected{{end}}>Git / GitHub</option>
+        <option value="t1code" {{if eq .Form.Provider "t1code"}}selected{{end}}>Т1 Код / Сфера.Код</option>
+      </select>
+    </label>
+    <p class="note" data-github>Для github.com запросы на слияние загружаются автоматически. Публичные проекты доступны без токена в пределах лимита API.</p>
+    <label class="field" data-t1>Адрес инстанса
+      <input name="provider_url" value="{{.Form.ProviderURL}}" placeholder="https://git.example.org">
+    </label>
+    <label class="field" data-t1>ID или путь проекта
+      <input name="provider_project_id" value="{{.Form.ProviderProjectID}}" placeholder="orbit/api">
+    </label>
+    <details data-t1>
+      <summary>Права токена Т1 Код</summary>
+      <p class="note">Для импорта нужны права read_api и read_repository. Если адреса серверов различаются, токен получит только Т1 Код.</p>
+    </details>
+    <button class="btn catalog-action" type="submit">Добавить и синхронизировать</button>
+  </section>
+</form>
+{{end}}

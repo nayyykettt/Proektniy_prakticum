@@ -12,6 +12,33 @@ import (
 
 const commitBatch = 500
 
+// UserCommitWeeks считает обычные коммиты сразу для всех проектов владельца.
+// Начало периода — понедельник в UTC, как и на графике в обзоре проекта.
+func (s *Store) UserCommitWeeks(ctx context.Context, ownerID int64, start time.Time, weeks int) (map[int64][]int, error) {
+	start = start.UTC()
+	rows, err := s.db.QueryContext(ctx, `SELECT c.project_id, (c.authored_at - ?) / 604800 AS week, COUNT(*)
+		FROM projects p JOIN commits c ON c.project_id = p.id
+		WHERE p.owner_id = ? AND c.is_merge = 0 AND c.authored_at >= ? AND c.authored_at < ?
+		GROUP BY c.project_id, week`, unix(start), ownerID, unix(start), unix(start.AddDate(0, 0, 7*weeks)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64][]int)
+	for rows.Next() {
+		var id int64
+		var week, count int
+		if err := rows.Scan(&id, &week, &count); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = make([]int, weeks)
+		}
+		out[id][week] = count
+	}
+	return out, rows.Err()
+}
+
 // LastCommitDates возвращает даты последних обычных коммитов по авторам без ограничения периодом.
 func (s *Store) LastCommitDates(ctx context.Context, projectID int64) (map[int64]time.Time, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT author_id, MAX(authored_at) FROM commits

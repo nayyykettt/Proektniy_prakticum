@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"slices"
@@ -80,8 +81,13 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 	classifier := gitparse.NewClassifier(a.Cfg.ExcludePatterns)
 	files := map[string][]touch{}
 	dirs := map[string][]touch{}
+	stack := map[string]map[string]int{}
 	advance := func(at time.Time) {
 		for len(todo) > 0 && !todo[0].CreatedAt.After(at) {
+			todo[0].Stack = map[string]map[string]int{}
+			for k, v := range stack {
+				todo[0].Stack[k] = maps.Clone(v)
+			}
 			collectExperience(todo[0], files, dirs, classifier)
 			todo = todo[1:]
 		}
@@ -113,6 +119,14 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 				}
 				continue
 			}
+			if ignored(domain.PullFile{FileChange: f}) {
+				continue
+			}
+			if stack[key] == nil {
+				stack[key] = map[string]int{}
+			}
+			stack[key][""]++
+			stack[key][language(f.Path)]++
 			t := touch{c.SHA, key, c.AuthoredAt.UTC(), f.Additions + f.Deletions}
 			files[f.Path] = append(files[f.Path], t)
 			d := path.Dir(f.Path)
@@ -128,8 +142,14 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 	return err
 }
 
+const reviewIndexVersion = 2
+
 func collectExperience(p *domain.Pull, files, dirs map[string][]touch, filter *gitparse.Classifier) {
+	p.IndexVersion = reviewIndexVersion
 	p.History = map[string]*domain.Experience{}
+	p.DirectoryHistory = map[string]domain.DirectoryExperience{}
+	affected := map[string]int{}
+	direct := map[string]map[string]int{}
 	days := map[string]map[string]bool{}
 	volume := map[string]int{}
 	omit := map[string]bool{}
@@ -140,8 +160,13 @@ func collectExperience(p *domain.Pull, files, dirs map[string][]touch, filter *g
 		f := &p.Changes[i]
 		f.People = map[string]*domain.FileHistory{}
 		f.Excluded = f.Excluded || filter.Excluded(f.Path)
-		if f.Excluded {
+		if ignored(*f) {
 			continue
+		}
+		dir := path.Dir(f.Path)
+		affected[dir]++
+		if direct[dir] == nil {
+			direct[dir] = map[string]int{}
 		}
 		name := f.Path
 		if f.PreviousPath != "" {
@@ -168,6 +193,7 @@ func collectExperience(p *domain.Pull, files, dirs map[string][]touch, filter *g
 					h.Modules++
 				} else {
 					h.Files++
+					direct[dir][t.key]++
 				}
 				seen[t.key] = true
 			}
@@ -193,10 +219,32 @@ func collectExperience(p *domain.Pull, files, dirs map[string][]touch, filter *g
 			h.Days = len(days[t.key])
 		}
 	}
+	// Scan each directory once. Files already attributed directly do not
+	// earn directory credit a second time, including renamed files.
+	for dir, count := range affected {
+		seen := map[string]bool{}
+		for _, t := range dirs[dir] {
+			if omit[t.sha] || !t.at.Before(p.CreatedAt) {
+				continue
+			}
+			h := p.DirectoryHistory[t.key]
+			if !seen[t.key] {
+				h.Modules++
+				h.Files += count - direct[dir][t.key]
+				seen[t.key] = true
+			}
+			if t.at.After(h.Last) {
+				h.Last = t.at
+			}
+			p.DirectoryHistory[t.key] = h
+		}
+	}
 }
 
 func eligible(p *domain.Pull, key string) bool {
-	return key != "" && !strings.EqualFold(key, p.AuthorLogin) && !slices.Contains(p.ExcludedAuthors, key)
+	return key != "" && !strings.EqualFold(key, p.AuthorLogin) && !slices.ContainsFunc(p.ExcludedAuthors, func(alias string) bool {
+		return strings.EqualFold(key, alias)
+	})
 }
 
 // Индексируем одно ревью каждого участника на MR и каталог.
@@ -224,20 +272,24 @@ func buildReviewIndex(pulls []*domain.Pull) reviewIndex {
 					continue
 				}
 				d := path.Dir(f.Path)
-				if idx.modules[d] == nil {
-					idx.modules[d] = map[string]map[int]time.Time{}
-				}
-				people := idx.modules[d]
-				if people[e.Actor] == nil {
-					people[e.Actor] = map[int]time.Time{}
-				}
-				if t := people[e.Actor][p.IID]; t.IsZero() || e.At.Before(t) {
-					people[e.Actor][p.IID] = e.At
-				}
+				idx.record(d, e.Actor, p.IID, e.At)
 			}
 		}
 	}
 	return idx
+}
+
+func (idx reviewIndex) record(dir, login string, iid int, at time.Time) {
+	if idx.modules[dir] == nil {
+		idx.modules[dir] = map[string]map[int]time.Time{}
+	}
+	people := idx.modules[dir]
+	if people[login] == nil {
+		people[login] = map[int]time.Time{}
+	}
+	if t := people[login][iid]; t.IsZero() || at.Before(t) {
+		people[login][iid] = at
+	}
 }
 
 func rankPull(p *domain.Pull, idx reviewIndex, people map[string]*Reviewer, cfg domain.ReviewConfig) ([]Candidate, bool) {

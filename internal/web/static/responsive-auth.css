@@ -1,0 +1,119 @@
+/* Foldable and widescreen — auth and repository catalog.
+   Keep the desktop/mobile appearance, controls and theme tokens intact. */
+
+/* Folded displays: preserve the approved two-column cards at 360/400/430,
+   including validation and sync text; 320px is the extra narrow fallback. */
+@media screen and (max-width: 460px) {
+  .auth-main, .auth-box, .auth-form { min-width: 0; }
+  .auth .field input { min-width: 0; }
+  .auth .alert, .auth-head .lead, .auth-foot, .auth .hint {
+    overflow-wrap: anywhere;
+  }
+  .auth .btn-wide { min-height: 60px; flex: none; }
+  .auth .auth-switch > a { min-width: 0; padding-inline: 8px; }
+  .catalog-heading > div, .catalog-action, .project-card,
+  .project-card .project-sync > span, #new-project > section {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .catalog-heading .catalog-action { white-space: normal; }
+  .project-card .project-link { height: 152px; min-height: 152px; }
+  .project-card .project-platform { max-width: calc(100% - 32px); }
+  .project-card .project-sync button { min-width: 0; min-height: 44px; }
+  .catalog-connect > div, .catalog-connect nav, .catalog-connect a {
+    min-width: 0;
+  }
+  .catalog-connect a { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 350px) {
+  .topbar.topbar-catalog .catalog-account > div {
+    right: -58px;
+    max-width: calc(100vw - 32px);
+  }
+  .catalog-connect nav { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Open foldables share the tablet layout; at intermediate widths the same
+   two cards fit comfortably. Forms remain readable at their original width. */
+@media screen and (min-width: 600px) and (max-width: 1000px) and (max-height: 800px) {
+  .auth-main { padding-inline: 20px; }
+  .auth-box { width: min(100%, 440px); }
+  .project-grid .project-link { height: 203px; min-height: 203px; border-radius: 20px; }
+  .project-grid { gap: 28px 16px; }
+  .project-grid .project-link { padding: 14px; }
+  .project-grid .project-link h2 { margin: 12px 0 8px; }
+  .project-grid > [data-no-match] { grid-column: 1 / -1; }
+  #new-project > section, .catalog-heading > div { min-width: 0; }
+  #new-project :is(input, select) { max-width: 100%; }
+}
+
+/* Landscape-like inner screens between phone and tablet breakpoints. */
+@media screen and (min-width: 600px) and (max-width: 760px) and (max-height: 800px) {
+  .catalog-heading { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .catalog-heading > div { flex: 1 1 300px; }
+  .catalog-action { flex: none; }
+  .project-grid .project-link h2 { font-size: 20px; line-height: 1.22; }
+  .project-grid .project-link p { font-size: 14px; }
+  .project-grid .project-rhythm {
+    width: 43%;
+    max-width: 120px;
+    max-height: 104px;
+  }
+  .project-grid .project-link:has(.project-rhythm) .project-branch {
+    max-width: calc(100% - min(43%, 120px));
+  }
+  .project-grid .project-sync { gap: 8px; flex-direction: row; align-items: flex-start; }
+  .project-grid .project-sync form { width: auto; flex: none; }
+  .project-grid .project-sync > span { flex: 1; min-width: 0; padding-block: 12px; }
+  .project-grid .project-sync button { width: auto; justify-content: flex-end; }
+}
+@media screen and (min-width: 700px) and (max-width: 760px) and (max-height: 800px) {
+  #new-project { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  #new-project > section { min-width: 0; }
+}
+
+/* The final wide Figma auth frames use a full-width, two-panel shell, not
+   an upscaled Desktop screenshot. Keep the 550px form in the right panel,
+   the existing video/its poster and native switch, at all aspect ratios. */
+@media screen and (min-width: 1800px) {
+  .auth { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .auth-main { min-width: 0; }
+  .auth-box { width: min(100%, 550px); }
+  .auth-intro strong { line-height: 1.14; }
+  .auth-art :is(img, video) { object-fit: cover; }
+  .auth .field input, .auth .btn-wide { flex: none; }
+
+  /* The shared wide container supplies the shell and gutters. Add columns,
+     rather than stretching a pair of giant cards; auto-fill deliberately
+     keeps individual widths stable when filtering or during async sync. */
+  .project-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr));
+    align-items: start;
+  }
+  .project-grid > [data-no-match] { grid-column: 1 / -1; }
+  .project-grid .project-link { height: 296px; min-height: 296px; }
+  .catalog-heading > div { min-width: 0; }
+  .catalog-heading p { max-width: 880px; }
+  .catalog-connect > div { min-width: 0; }
+  .catalog-connect > div > :is(p, nav) { max-width: 880px; }
+  /* This is a single repository form, not a dashboard: don't create a
+     kilometre-wide text field on a 32:9 screen. Align its title to its form. */
+  .page:has(> #new-project) > .catalog-heading,
+  #new-project {
+    width: 100%;
+    max-width: 1660px;
+    margin-inline: auto;
+  }
+  #new-project {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  #new-project > section { min-width: 0; }
+  #new-project :is(input, select) { max-width: 100%; }
+}
+@media screen and (min-width: 3000px) {
+  .project-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 570px), 1fr)); }
+}
+@media screen and (min-width: 4800px) {
+  .project-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 610px), 1fr)); }
+}

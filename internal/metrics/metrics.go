@@ -56,6 +56,9 @@ type Summary struct {
 
 	MROpened           int      `json:"mr_opened"`
 	MRMerged           int      `json:"mr_merged"`
+	OpenIssues         int      `json:"open_issues"`
+	OpenPR             int      `json:"open_pr"`
+	MRLeadTimeMeanH    *float64 `json:"mr_lead_time_mean_h"`
 	MRLeadTimeMedianH  *float64 `json:"mr_lead_time_median_h"`
 	MRLeadTimeP85H     *float64 `json:"mr_lead_time_p85_h"`
 	FirstReviewMedianH *float64 `json:"first_review_median_h"`

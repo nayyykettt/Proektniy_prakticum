@@ -36,7 +36,7 @@ func (f *fakeProvider) AssignIssue(_ context.Context, iid int, login string) err
 	return nil
 }
 
-func newApp(t *testing.T, allowLocal bool) *App {
+func newApp(t testing.TB, allowLocal bool) *App {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := &config.Config{DataDir: dir, ReposDir: filepath.Join(dir, "repos"), AllowLocalRepos: allowLocal,

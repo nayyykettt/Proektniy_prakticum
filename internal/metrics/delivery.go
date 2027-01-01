@@ -96,7 +96,7 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot,
 		return a.Size < b.Size
 	})
 	coverage.StartedCount = len(cycle)
-	sm.AcceptanceMedianH, sm.AcceptanceP85H = median(cycle), percentile(cycle, 0.85)
+	sm.AcceptanceMedianH, sm.AcceptanceP85H = medianAndP85(cycle)
 	if coverage.VerifiedEffort > 0 {
 		sm.PersonHoursPerTask = ptr(effort / float64(coverage.VerifiedEffort))
 	}
@@ -149,8 +149,7 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot,
 			coverage.OldestUnansweredRef = review.Ref
 		}
 	}
-	sm.HumanReviewMedianH = median(wait)
-	sm.HumanReviewP85H = percentile(wait, 0.85)
+	sm.HumanReviewMedianH, sm.HumanReviewP85H = medianAndP85(wait)
 	sm.ReviewWithinDayShare = ratio(coverage.ReviewsWithinDay, coverage.ReviewsMature)
 	if coverage.ReviewsReady > 0 {
 		sm.ReviewsUnanswered = ptr(float64(coverage.ReviewsReady - len(wait)))

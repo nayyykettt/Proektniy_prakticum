@@ -16,7 +16,7 @@
     input.setCustomValidity(msg || "");
     input.setAttribute("aria-invalid", msg ? "true" : "false");
     if (!h) return;
-    if (!h.dataset.base) h.dataset.base = h.textContent;
+    if (h.dataset.base === undefined) h.dataset.base = h.textContent;
     h.textContent = msg || okMsg || h.dataset.base;
     h.classList.toggle("err", !!msg);
     h.classList.toggle("ok", !msg && !!okMsg);
@@ -39,12 +39,12 @@
   }
 
   function checkConfirm(strict) {
-    if (!confirm.value && !strict) return mark(confirm, "");
+    if (!confirm.value) return mark(confirm, strict ? "Повторите пароль" : "");
     if (confirm.value !== pass.value) return mark(confirm, "Пароли не совпадают");
     mark(confirm, "", "Пароли совпадают");
   }
 
-  login.addEventListener("input", function () { checkLogin(false); });
+  login.addEventListener("input", function () { checkLogin(false); if (pass.value) checkPass(false); });
   pass.addEventListener("input", function () { checkPass(false); if (confirm.value) checkConfirm(false); });
   confirm.addEventListener("input", function () { checkConfirm(false); });
 

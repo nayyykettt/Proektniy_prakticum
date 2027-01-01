@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Офлайн-режим · TeamPulse</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/design.css">
+<link rel="stylesheet" href="/static/pwa.css">
+<link rel="stylesheet" href="/static/offline.css">
+<link rel="stylesheet" href="/static/offline-view.css">
+<script src="/static/design.js"></script>
+<script defer src="/static/pwa.js"></script>
+<script type="module" src="/static/offline.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in pwa-header">
+    <a class="brand" href="/offline">TeamPulse<span class="brand-plus" aria-hidden="true">+</span></a>
+    <a href="/projects">Проекты на сервере</a>
+    <button class="theme" type="button" aria-label="Сменить тему" title="Сменить тему">◐</button>
+  </div>
+</header>
+<div class="wrap pwa-tools"><div id="offline-controls"></div></div>
+<main class="page wrap" id="offline-app">
+  <noscript>Для доступа к локальной базе TeamPulse включите JavaScript.</noscript>
+</main>
+</body>
+</html>

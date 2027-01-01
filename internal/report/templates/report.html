@@ -116,6 +116,30 @@
     .footer { padding: 24px; }
   }
 
+  {{if eq .ScreenTheme "dark"}}
+  @media screen {
+    :root {
+      color-scheme: dark;
+      --bg: #071a2a;
+      --ink: #f4f8fc;
+      --muted: #a8becd;
+      --surface: #0e2639;
+      --line: #426176;
+      --line-soft: #28475d;
+      --accent-soft: #123f5b;
+      --accent-dark: #64cbff;
+      --danger: #ff918b;
+      --danger-soft: #492831;
+    }
+    .cover { background: var(--surface); color: var(--ink); }
+    .cover .brand span { color: var(--accent); }
+    .meta { border-color: var(--line); }
+    .meta dt { color: var(--muted); }
+    .stat--quality { background: var(--accent-soft); color: var(--ink); }
+    .warning .badge { background: var(--accent-soft); color: var(--accent-dark); }
+  }
+  {{end}}
+
   @media print {
     @page { margin: 12mm; }
     body { font-size: 12px; }

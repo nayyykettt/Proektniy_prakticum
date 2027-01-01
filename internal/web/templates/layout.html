@@ -1,10 +1,20 @@
 {{define "logo"}}TeamPulse<span class="brand-plus" aria-hidden="true">+</span>{{end}}
 {{define "syncIcon"}}<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>{{end}}
+{{define "theme"}}<button class="theme" type="button" aria-label="Сменить тему" title="Сменить тему">◐</button>{{end}}
+{{define "header-user"}}{{if .User.ID}}<div class="user">
+  {{with .Project}}<a class="btn btn-accent" href="/projects/{{.ID}}/settings" {{if eq $.Tab "settings"}}aria-current="page"{{end}}>Настройки</a>{{end}}
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-outline" type="submit">Выйти</button></form>
+</div>{{end}}{{end}}
 {{define "layout"}}<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1{{if and .User.ID (not .Shared)}}, viewport-fit=cover{{end}}">
+{{if and .User.ID (not .Shared)}}
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+{{end}}
 {{if .Refresh}}<meta http-equiv="refresh" content="5">{{end}}
 <title>{{.Title}} · TeamPulse</title>
 <link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
@@ -13,43 +23,104 @@
 <link rel="stylesheet" href="{{asset "app.css"}}">
 {{if .Project}}<link rel="stylesheet" href="{{asset "workspace.css"}}">{{end}}
 {{block "pageHead" .}}{{end}}
+<link rel="stylesheet" href="{{asset "design.css"}}">
+{{if and .User.ID (not .Project) (not .Shared)}}<link rel="stylesheet" href="{{asset "catalog.css"}}">{{end}}
+<link rel="stylesheet" href="{{asset "responsive-shell.css"}}">
+<link rel="stylesheet" href="{{asset "responsive-auth.css"}}">
+<link rel="stylesheet" href="{{asset "responsive-dashboard.css"}}">
+<link rel="stylesheet" href="{{asset "responsive-board.css"}}">
+<link rel="stylesheet" href="{{asset "responsive-graph.css"}}">
+<link rel="stylesheet" href="{{asset "responsive-secondary.css"}}">
+<script src="{{asset "design.js"}}"></script>
+{{if and .User.ID (not .Shared)}}
+<link rel="stylesheet" href="{{asset "pwa.css"}}">
+<link rel="stylesheet" href="{{asset "offline.css"}}">
+<script defer src="{{asset "pwa.js"}}"></script>
+<script type="module" src="{{asset "offline.js"}}"></script>
+{{end}}
 </head>
 <body>
 {{if or .User.ID .Shared}}
-<header class="topbar">
+<header class="topbar{{if .Shared}} topbar-shared{{else if .Project}} topbar-project{{else}} topbar-catalog{{end}}">
   <div class="wrap topbar-in">
-    <a class="brand" href="/">{{template "logo"}}</a>
-    {{if not .Shared}}{{with .Project}}
-    <nav class="tabs" aria-label="Разделы проекта">
-      <span class="crumb">{{.Name}}</span>
-      <a href="{{if $.DashboardURL}}{{$.DashboardURL}}{{else}}/projects/{{.ID}}{{end}}" {{if eq $.Tab "overview"}}aria-current="page"{{end}}>Обзор</a>
-      <a href="{{if $.DashboardURL}}{{$.DashboardURL}}&view=analytics{{else}}/projects/{{.ID}}?view=analytics{{end}}" {{if or (eq $.Tab "analytics") (eq $.Tab "delivery")}}aria-current="page"{{end}}>Аналитика</a>
-      <a href="{{if $.DashboardURL}}{{$.DashboardURL}}&view=team{{else}}/projects/{{.ID}}?view=team{{end}}" {{if eq $.Tab "team"}}aria-current="page"{{end}}>Команда</a>
-      <a href="{{if $.GraphURL}}{{$.GraphURL}}{{else}}/projects/{{.ID}}/graph{{end}}" {{if eq $.Tab "graph"}}aria-current="page"{{end}}>Граф PR</a>
-      <a href="{{if $.BoardURL}}{{$.BoardURL}}{{else}}/projects/{{.ID}}/board{{end}}" {{if eq $.Tab "board"}}aria-current="page"{{end}}>Доска</a>
-      <a href="{{if $.ReportsURL}}{{$.ReportsURL}}{{else}}/projects/{{.ID}}/reports{{end}}" {{if eq $.Tab "reports"}}aria-current="page"{{end}}>Отчёты</a>
+    <a class="brand" href="{{if .User.ID}}/projects{{else}}/home{{end}}">{{template "logo"}}</a>
+    {{if and .User.ID (not .Project) (not .Shared)}}
+    <div class="catalog-actions">
+      <details class="catalog-account">
+        <summary class="btn btn-accent">Настройки</summary>
+        <div>
+          <strong>{{.User.Login}}</strong>
+          <a href="/projects?section=settings">Настройки проекта</a>
+          <button class="theme" type="button">Сменить тему</button>
+        </div>
+      </details>
+      <form class="catalog-logout" method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="btn btn-outline" type="submit">Выйти</button>
+      </form>
+    </div>
+    {{else if and .Project (not .Shared)}}
+    <div class="project-menu project-header-menu" id="project-menu">
+    {{with .Project}}
+    <nav class="tabs" id="project-nav" aria-label="Разделы проекта">
+      <a href="{{$.Links.Overview}}" {{if eq $.Tab "overview"}}aria-current="page"{{end}}>Обзор</a>
+      <a href="{{$.Links.Analytics}}" {{if or (eq $.Tab "analytics") (eq $.Tab "delivery")}}aria-current="page"{{end}}>Аналитика</a>
+      <a href="{{$.Links.Team}}" {{if eq $.Tab "team"}}aria-current="page"{{end}}>Команда</a>
+      <a href="{{$.Links.Graph}}" {{if eq $.Tab "graph"}}aria-current="page"{{end}}>Граф PR</a>
+      <a href="{{$.Links.Board}}" {{if eq $.Tab "board"}}aria-current="page"{{end}}>Доска</a>
+      <a href="{{$.Links.Reports}}" {{if eq $.Tab "reports"}}aria-current="page"{{end}}>Отчёты</a>
+      <a class="mobile-link" href="{{$.Links.Delivery}}">Журнал поставки</a>
+      <a class="mobile-link" href="{{$.Links.Analytics}}#agents">Разработка с ИИ</a>
+      <a class="mobile-link" href="{{$.Links.Graph}}#pulls">Очередь PR</a>
+      <a class="mobile-link" href="{{$.Links.Team}}#scoring-policy">Правила оценки</a>
+      <a class="mobile-link" href="/projects">Все проекты</a>
     </nav>
+    {{end}}
+      {{template "header-user" .}}
+    </div>
+    {{template "theme"}}
+    <button class="btn btn-outline menu-toggle" aria-expanded="false" aria-controls="project-menu" type="button">Меню</button>
     {{else}}
-    <nav class="tabs" aria-label="Разделы"><a href="/" {{if eq $.Title "Проекты"}}aria-current="page"{{end}}>Проекты</a></nav>
+    {{template "theme"}}
+    {{template "header-user" .}}
     {{end}}
-    {{end}}
-    {{if .User.ID}}<div class="user">
-      {{with .Project}}<a href="/projects/{{.ID}}/settings" {{if eq $.Tab "settings"}}aria-current="page"{{end}}>Настройки</a>{{else}}<span class="user-login" title="Вы вошли как {{.User.Login}}">{{.User.Login}}</span>{{end}}
-      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-outline">Выйти</button></form>
-    </div>{{end}}
   </div>
 </header>
+{{end}}
+{{if and .User.ID (not .Shared)}}
+<div class="wrap pwa-tools">
+  <div id="offline-controls" data-user="{{.User.ID}}" data-project="{{with .Project}}{{.ID}}{{end}}"></div>
+</div>
 {{end}}
 {{if or .User.ID .Shared}}
 <main class="page wrap">
   {{with .Flash}}<div class="alert ok" role="status">{{.}}</div>{{end}}
   {{with .Error}}<div class="alert err" role="alert">{{.}}</div>{{end}}
+  {{if and .Project (not .Shared)}}
+  <nav class="trail" aria-label="Путь">
+    <a href="/projects">Проекты</a><span aria-hidden="true">/</span>
+    {{if or (eq .Tab "overview") (not .Tab)}}<span aria-current="page">Проект</span>
+    {{else}}
+    <a href="{{.Links.Overview}}">Проект</a><span aria-hidden="true">/</span>
+    {{if eq .Tab "graph"}}<span id="graph-crumb" aria-current="page">Граф PR</span>
+    {{else if eq .Tab "analytics"}}<span aria-current="page">Аналитика</span>
+    {{else if eq .Tab "team"}}
+      {{if contains .CurrentURL "/authors/"}}<a href="{{.Links.Team}}">Команда</a><span aria-hidden="true">/</span><span aria-current="page">Мой вклад</span>
+      {{else}}<span aria-current="page">Команда</span>{{end}}
+    {{else if eq .Tab "delivery"}}<a href="{{.Links.Analytics}}">Аналитика</a><span aria-hidden="true">/</span><span aria-current="page">Журнал поставки</span>
+    {{else if eq .Tab "board"}}<span aria-current="page">Доска</span>
+    {{else if eq .Tab "reports"}}<span aria-current="page">Отчёты</span>
+    {{else if eq .Tab "settings"}}<span aria-current="page">Настройки</span>
+    {{else}}<span aria-current="page">{{.Title}}</span>{{end}}
+    {{end}}
+  </nav>
+  {{end}}
   {{template "content" .}}
 </main>
 {{else}}
 <main class="bare">{{template "content" .}}</main>
 {{end}}
-{{if or .User.ID .Shared}}
+{{if or .Project .Shared}}
 <footer class="footer">
   <div class="wrap footer-in">
     <span>TeamPulse — автоматическая оценка эффективности команд разработки</span>

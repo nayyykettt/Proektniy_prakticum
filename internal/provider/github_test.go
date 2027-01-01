@@ -99,3 +99,48 @@ func TestGitHubVerifyAssignment(t *testing.T) {
 		t.Fatal("concurrent assignment")
 	}
 }
+
+func TestReviewerAccessAndPartialFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/collaborators":
+			fmt.Fprint(w, `[{"login":"Dev","id":3,"type":"User"},{"login":"robot","id":4,"type":"Bot"}]`)
+		case "/collaborators/dev/permission":
+			fmt.Fprint(w, `{"permission":"read","user":{"id":3,"login":"dev","type":"User"}}`)
+		case "/pulls/9/requested_reviewers":
+			if r.Method == "POST" {
+				w.WriteHeader(503)
+				return
+			}
+			fmt.Fprint(w, `{"users":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	g := &GitHub{base: srv.URL, token: "mock", client: srv.Client()}
+	var m domain.PullCache
+	if e := g.Collaborators(t.Context(), &m); e != nil || len(m.Access) != 1 || m.Access["dev"] != 3 {
+		t.Fatal(m.Access, e)
+	}
+	if g.CheckReviewer(t.Context(), "dev", 3) != nil || g.CheckReviewer(t.Context(), "dev", 8) == nil {
+		t.Fatal("account mismatch")
+	}
+	if g.Assign(t.Context(), 9, nil, []string{"dev"}) == nil {
+		t.Fatal("503 treated as success")
+	}
+}
+
+func TestGitHubKeepsReviewerIfReplacementWasIgnored(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "DELETE" {
+			t.Error("removed the previous reviewer before confirming replacement")
+		}
+		fmt.Fprint(w, `{"users":[{"login":"original","type":"User"},{"login":"ci","type":"Bot"}]}`)
+	}))
+	defer srv.Close()
+	g := &GitHub{base: srv.URL, token: "mock", client: srv.Client()}
+	if err := g.Assign(t.Context(), 1, []string{"original"}, []string{"new"}); err == nil {
+		t.Fatal("accepted an ignored request")
+	}
+}

@@ -27,15 +27,24 @@ type App struct {
 
 	// NewProvider создаёт клиента платформы; подменяется в тестах.
 	NewProvider func(p domain.Project, token string) (provider.Provider, error)
+	NewGitHub   func(repo, token string) provider.GitHubReviews
 
-	mu      sync.Mutex
-	running map[int64]bool
-	wg      sync.WaitGroup
+	mu              sync.Mutex
+	running         map[int64]bool
+	reviewSnapshots sync.Map
+	wg              sync.WaitGroup
 }
 
 // New создаёт прикладной слой.
 func New(cfg *config.Config, store *storage.Store, box *secure.Box, pol zerocracy.Policy, log *slog.Logger) *App {
 	a := &App{Cfg: cfg, Store: store, Box: box, Policy: pol, Log: log, running: map[int64]bool{}}
+	a.NewGitHub = func(repo, token string) provider.GitHubReviews {
+		gh := provider.NewGitHub(repo, token)
+		if gh == nil {
+			return nil
+		}
+		return gh
+	}
 	httpClient := secure.NewRemoteClient(cfg.AllowLocalRepos, 60*time.Second)
 	a.NewProvider = func(p domain.Project, token string) (provider.Provider, error) {
 		if p.Provider != domain.ProviderT1Code {

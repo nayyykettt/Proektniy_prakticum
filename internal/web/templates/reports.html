@@ -6,8 +6,13 @@
     <h1 class="display-xl">Отчёты</h1>
   </div>
   <p class="lead">Хранятся в HTML (печать в PDF), Markdown, CSV и JSON. Каждую неделю планировщик формирует еженедельный отчёт сам.</p>
+  <a class="btn btn-accent" href="{{.Links.Analytics}}">К аналитике →</a>
 </section>
+<nav class="quick filters" aria-label="Период отчёта">
+  {{range .Filter.Presets}}<a href="/projects/{{$p.ID}}/reports?days={{.}}&team={{$.Filter.TeamID}}" {{if eq . $.Filter.Preset}}aria-current="true"{{end}}>{{if eq . 84}}12 недель{{else}}{{.}} дн{{end}}</a>{{end}}
+</nav>
 
+<div class="reports-workspace">
 <form method="post" action="/projects/{{$p.ID}}/reports" class="genbar">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <div class="genbar-title">
@@ -21,9 +26,11 @@
     <select name="team"><option value="0">Весь проект</option>{{range .Teams}}<option value="{{.ID}}" {{if eq64 .ID $.Filter.TeamID}}selected{{end}}>{{.Name}}</option>{{end}}</select>
   </label>
   {{end}}
-  <button class="btn btn-white btn-lg push">Сформировать отчёт <span aria-hidden="true">→</span></button>
+  <button class="btn btn-accent btn-lg push">Сформировать отчёт <span aria-hidden="true">→</span></button>
 </form>
 
+<div class="reports-archive">
+<h2 class="display-s">Архив отчётов</h2>
 <section class="rlist">
   {{if .Reports}}
   <div class="rlist-row rlist-head" aria-hidden="true"><span>Период</span><span>Срез</span><span>Создан</span><span>Источник</span><span class="r">Скачать</span></div>
@@ -45,4 +52,6 @@
   <div class="empty"><p class="empty-title">История пуста</p><p class="muted">Отчётов пока нет — сформируйте первый выше.</p></div>
   {{end}}
 </section>
+</div>
+</div>
 {{end}}

@@ -8,7 +8,7 @@ import (
 	"teampulse/internal/httpx"
 )
 
-// authView — страница входа/регистрации с переключателем режимов.
+// authView — форма входа или регистрации.
 type authView struct {
 	Base
 	Mode  string // login | register

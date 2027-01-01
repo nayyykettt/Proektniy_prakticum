@@ -92,6 +92,7 @@ func (a *App) syncLocked(ctx context.Context, id int64) (res SyncResult, err err
 	}
 
 	res.Status = domain.SyncOK
+	p.LastSyncedSHA = head
 
 	if provErr := a.syncProvider(ctx, p, &res); provErr != nil {
 		res.Status = domain.SyncPartial

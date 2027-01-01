@@ -166,6 +166,7 @@ func (a *App) DeleteProject(ctx context.Context, id int64) error {
 	if err := a.Store.DeleteProject(ctx, id); err != nil {
 		return err
 	}
+	a.reviewSnapshots.Delete(id)
 	return os.RemoveAll(a.repoDir(id))
 }
 

@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -167,6 +168,20 @@ func TestPercentile(t *testing.T) {
 	}
 }
 
+func TestMedianAndP85(t *testing.T) {
+	if med, p85 := medianAndP85(nil); med != nil || p85 != nil {
+		t.Fatal("у пустой выборки оба показателя должны отсутствовать")
+	}
+	values := []float64{5, 1, 4, 2}
+	original := slices.Clone(values)
+	med, p85 := medianAndP85(values)
+	eq(t, "медиана", med, 3)
+	eq(t, "p85", p85, 4.55)
+	if !slices.Equal(values, original) {
+		t.Fatal("расчёт изменил порядок входных данных")
+	}
+}
+
 func eq(t *testing.T, name string, got *float64, want float64) {
 	t.Helper()
 	if got == nil {
@@ -192,5 +207,23 @@ func TestWithoutBots(t *testing.T) {
 	}
 	if IsBot(domain.Author{Name: "Иван", Email: "ivan@corp.ru"}) {
 		t.Fatal("человек распознан как бот")
+	}
+}
+
+func TestOverviewPeriod(t *testing.T) {
+	p := domain.Period{From: at(1, 0), To: at(8, 0)}
+	ds := &domain.Dataset{MergeRequests: []domain.MergeRequest{
+		{AuthorID: 1, CreatedAt: at(1, 1), MergedAt: ptrT(at(1, 3))},
+		{AuthorID: 1, CreatedAt: at(2, 1), MergedAt: ptrT(at(2, 7))},
+		{AuthorID: 1, CreatedAt: at(0, 0), MergedAt: ptrT(p.To)},
+		{AuthorID: 1, CreatedAt: p.To, State: "opened"},
+		{AuthorID: 2, CreatedAt: at(1, 0), State: "opened"},
+	}, Issues: []domain.Issue{
+		{AssigneeID: 1, CreatedAt: at(1, 0), ClosedAt: ptrT(p.To)},
+		{AssigneeID: 1, CreatedAt: at(1, 0), ClosedAt: ptrT(at(7, 23))},
+	}}
+	s := Compute(ds, p, Filter{1: true}, DefaultOptions()).Summary
+	if s.OpenPR != 1 || s.OpenIssues != 1 || s.MRLeadTimeMeanH == nil || *s.MRLeadTimeMeanH != 4 {
+		t.Fatalf("overview: %+v", s)
 	}
 }

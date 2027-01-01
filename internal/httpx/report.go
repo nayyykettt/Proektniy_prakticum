@@ -28,6 +28,13 @@ func ServeReport(w http.ResponseWriter, r *http.Request, a *app.App, defaultForm
 	if err != nil {
 		return err
 	}
+	// The standalone report is script-free. Forward only the display preference;
+	// missing/invalid values leave selection to the browser's color scheme.
+	if format == "html" {
+		if theme, err := r.Cookie("tp-report-theme"); err == nil && (theme.Value == "dark" || theme.Value == "light") {
+			d.ScreenTheme = theme.Value
+		}
+	}
 	body, err := report.Bytes(d, format)
 	if err != nil {
 		return err

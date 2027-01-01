@@ -31,23 +31,24 @@ const (
 
 // Project — анализируемый репозиторий.
 type Project struct {
-	ID                int64      `json:"id"`
-	OwnerID           int64      `json:"-"` // владелец; 0 — проект без владельца (создан до учётных записей или по API-токену)
-	Name              string     `json:"name"`
-	RepoURL           string     `json:"repo_url"`
-	Branch            string     `json:"branch"`
-	Provider          string     `json:"provider"`
-	ProviderURL       string     `json:"provider_url,omitempty"`
-	ProviderProjectID string     `json:"provider_project_id,omitempty"`
-	TokenEnc          []byte     `json:"-"` // никогда не сериализуется
-	HasToken          bool       `json:"has_token"`
-	SourceLocked      bool       `json:"source_locked"` // импортированные данные закрепляют источник
-	LastSyncedSHA     string     `json:"last_synced_sha,omitempty"`
-	SyncStatus        string     `json:"sync_status"`
-	SyncError         string     `json:"sync_error,omitempty"`
-	LastSyncAt        *time.Time `json:"last_sync_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
-	ScoringPolicy     string     `json:"-"` // JSON политики проекта, пустая строка — общая политика
+	BoardColors, ReviewMessages map[string]string `json:"-"`
+	ID                          int64             `json:"id"`
+	OwnerID                     int64             `json:"-"` // владелец; 0 — проект без владельца (создан до учётных записей или по API-токену)
+	Name                        string            `json:"name"`
+	RepoURL                     string            `json:"repo_url"`
+	Branch                      string            `json:"branch"`
+	Provider                    string            `json:"provider"`
+	ProviderURL                 string            `json:"provider_url,omitempty"`
+	ProviderProjectID           string            `json:"provider_project_id,omitempty"`
+	TokenEnc                    []byte            `json:"-"` // никогда не сериализуется
+	HasToken                    bool              `json:"has_token"`
+	SourceLocked                bool              `json:"source_locked"` // импортированные данные закрепляют источник
+	LastSyncedSHA               string            `json:"last_synced_sha,omitempty"`
+	SyncStatus                  string            `json:"sync_status"`
+	SyncError                   string            `json:"sync_error,omitempty"`
+	LastSyncAt                  *time.Time        `json:"last_sync_at,omitempty"`
+	CreatedAt                   time.Time         `json:"created_at"`
+	ScoringPolicy               string            `json:"-"` // JSON политики проекта, пустая строка — общая политика
 }
 
 // User — учётная запись. Пользователь видит и изменяет только свои проекты.

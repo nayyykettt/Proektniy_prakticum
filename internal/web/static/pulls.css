@@ -1,6 +1,6 @@
-#reviews { margin-top:32px; font-size:14px }
-#reviews h1 {margin:0 0 18px}
-#reviews [hidden],.graph.analyzing :is(#graphFilters,.graph-note,.graph-key) {display:none}
+#reviews { margin-top:44px; font-size:14px }
+
+#reviews [hidden],.graph.analyzing .graph-note {display:none}
 .pr-tabs,.pr-bar,#pr-filters,#pr-extra,.pr-flex {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .pr-tabs {gap:28px;border-bottom:1px solid var(--line);margin-bottom:22px}
 .pr-tabs button {padding:10px 0 13px;border:0;border-bottom:3px solid transparent;background:none;font:inherit;font-size:17px;cursor:pointer}
@@ -12,7 +12,7 @@
 #pr-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(117px,1fr));gap:8px;margin-top:18px}
 #pr-stats div {background:var(--surface);border-radius:17px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;font-size:13px}
 #pr-stats b {font-size:21px;line-height:1.2}
-#reviews small,#pr-period,#pr-focus p {display:block;color:var(--muted);font-size:13px;line-height:1.5;margin:5px 0}
+#reviews small,#pr-period {display:block;color:var(--muted);font-size:13px;line-height:1.5;margin:5px 0}
 #reviews summary {cursor:pointer;font-weight:500;padding:9px 0}
 #pr-load {margin:14px 0 18px;border-block:1px solid var(--line-soft)}
 #pr-load>div {max-height:240px;overflow:auto}
@@ -31,22 +31,475 @@
 .pr-tag.late {color:var(--danger);background:var(--danger-soft)}
 .pr-tag.attention {color:#815300;background:#fff6cc}
 .pr-tag.long {color:#9c4100;background:#ffe7d1}
-#pr-detail {margin:0 0 0 auto;border:0;width:min(620px,100%);height:100dvh;max-height:100dvh;max-width:100%;padding:24px 28px;color:var(--ink);overflow-wrap:anywhere}
-#pr-detail::backdrop {background:#10203955}
-body:has(#pr-detail[open]) {overflow:hidden}
-#pr-close {float:right;position:sticky;top:0;background:white}
+/* Общая рамка для подробностей PR и управления ревью */
+#pr-detail, #flow .flow-modal {
+  --dialog-gap: clamp(10px, 3vw, 40px);
+  --dialog-pad: clamp(16px, 2.4vw, 32px);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: 720px;
+  max-width: calc(100% - 2 * var(--dialog-gap));
+  height: fit-content;
+  max-height: min(92dvh, 1100px);
+  border: 1px solid var(--line-soft);
+  border-radius: 22px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 20px 72px #10203933;
+  overflow-wrap: anywhere;
+}
+#pr-detail[open], #flow .flow-modal[open] {display:flex;flex-direction:column}
+#flow .flow-modal.flow-wide {width:1280px}
+#pr-detail::backdrop, .flow-modal::backdrop {background:#10203966;backdrop-filter:blur(3px)}
+body:has(#pr-detail[open],.flow-modal[open]) {overflow:hidden}
+#reviews .pr-dialog-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  padding:clamp(12px,2vh,20px) var(--dialog-pad);
+  border-bottom:1px solid var(--line-soft);
+  flex:none;
+}
+#reviews .pr-dialog-header h2 {margin:0;font-size:clamp(19px,2vw,25px);line-height:1.25;max-height:22dvh;overflow:auto}
+#reviews .pr-dialog-header button {flex:none}
+#pr-content, #flow .flow-panel {
+  min-height:0;
+  padding:18px var(--dialog-pad) var(--dialog-pad);
+  overflow:auto;
+  overscroll-behavior:contain;
+  scroll-padding-block:16px;
+}
+#flow .flow-panel>.pr-flex:first-child {margin-top:0}
 #pr-detail p {white-space:pre-wrap;line-height:1.55}
 #pr-detail label {display:flex;gap:10px;align-items:center;justify-content:space-between;margin:9px 0}
 #pr-detail [type=number] {width:95px}
 .pr-box {border:1px solid var(--line-soft);border-radius:16px;padding:12px 16px;margin:10px 0}
 .pr-box strong {font-size:15px}
 .pr-text {color:var(--accent-deep);border:0;background:none;cursor:pointer;font:inherit;padding:6px 0;text-align:left}
-#pr-focus strong {margin-left:12px}
-@media(max-width:850px){.pr-row{grid-template-columns:1fr 1fr}.pr-row>div:first-child{grid-column:1/-1}.pr-row>div:last-child{grid-column:1/-1;display:flex;gap:12px}#pr-detail{padding:16px}.pr-bar>div{flex-basis:100%}}
+
+@media(max-width:850px){.pr-row{grid-template-columns:1fr 1fr}.pr-row>div:first-child{grid-column:1/-1}.pr-row>div:last-child{grid-column:1/-1;display:flex;gap:12px}.pr-bar>div{flex-basis:100%}}
 .pr-choices {max-height:200px;overflow:auto;padding-right:10px}
 .pr-choices input {width:18px;height:18px;accent-color:var(--accent-deep)}
 #reviews small.pr-tag {display:table;color:var(--ink)}
 #reviews small.late {color:var(--danger)}
 .pr-success {color:#126845}
 .pr-row>div:last-child {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-#reviews h1 {font-size:clamp(34px,4vw,54px)}
+
+
+/* Управление Code Review */
+#reviews > #flow {max-width:960px;margin-inline:auto}
+#flow {padding-block:4px 22px;font-variant-numeric:tabular-nums}
+#flow .pr-bar {margin-bottom:14px}
+#flow .pr-tabs {margin:8px 0;scroll-margin-top:90px}
+#flow .flow-summary {min-width:180px;overflow-wrap:anywhere}
+.flow-summary>a {font-weight:500;color:var(--accent-deep);text-decoration:none}
+.flow-summary>a:hover {text-decoration:underline}
+#flow .flow-summary small {margin:2px 0}
+#flow label {display:grid;gap:4px;color:var(--muted);font-size:13px;min-width:0}
+#flow input:not([type=checkbox]),#flow select {color:var(--ink);min-width:0;background:var(--bg)}
+#flow label:has([type=checkbox]) {cursor:pointer}
+#flow .btn {height:auto;min-height:40px;line-height:1.3}
+#flow .flow-filters {padding:10px 0 16px}
+#flow .flow-search>label:first-child {flex:1 1 220px}
+#flow .flow-search>small {margin-left:auto}
+#flow .flow-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;padding:16px 0 0}
+#flow .flow-fields label:first-child {min-width:0}
+#flow .flow-fields input,#flow .flow-fields select {width:100%}
+#flow .flow-warning {padding:10px 14px;border-radius:14px;background:#fff7e7;color:#80520e;line-height:1.5;font-size:13px;overflow-wrap:anywhere;margin:12px 0 6px}
+#flow .flow-list {min-width:0}
+#flow .flow-list[aria-busy] {opacity:.65}
+#flow .pr-row {grid-template-columns:minmax(215px,2fr) minmax(120px,1fr) minmax(170px,1.3fr) 176px;gap:18px;padding:16px 10px}
+@media(min-width:901px) {
+  #flow .flow-queue .pr-row {grid-template-columns:minmax(0,2.4fr) minmax(155px,1fr) 176px}
+}
+#flow .pr-row .btn {white-space:normal;padding:8px 12px;width:100%}
+#flow .pr-row .flow-row-actions {display:flex;flex-direction:column;align-items:center;gap:4px}
+#flow .flow-row-links {justify-content:center;gap:4px 12px;font-size:13px}
+#flow .flow-hide {color:var(--muted)}
+#flow .flow-hide:hover {color:var(--danger)}
+#flow .pr-row.flow-columns {font-size:13px;color:var(--muted);padding-block:8px;background:var(--surface);border:0;border-radius:10px}
+#flow .flow-info {min-width:0;overflow-wrap:anywhere}
+#flow .flow-info small {margin-block:4px}
+#flow .flow-info>strong {display:block;font-weight:500}
+#flow .flow-info>strong:not(:first-child) {margin-top:12px}
+#flow .flow-plus {color:#147657}
+#flow .flow-minus {color:var(--danger)}
+#flow .flow-on-time {color:#126346;background:#e3f6ed}
+#flow .flow-empty {padding:36px 16px;text-align:center;background:var(--surface);border-radius:var(--radius)}
+#flow .flow-pager {justify-content:center;padding-top:16px}
+#flow .flow-panel>label,#flow .flow-panel details>label {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
+#flow .flow-panel>label input:not([type=checkbox]),#flow .flow-panel details>label input:not([type=checkbox]) {width:55%}
+#flow .flow-panel details>label input[type=number],#flow .flow-panel>label input[type=number] {width:105px}
+#flow input[type=checkbox] {width:19px;height:19px;accent-color:var(--accent-deep);flex-shrink:0}
+#flow .flow-panel details {border-bottom:1px solid var(--line);padding:8px 0}
+#flow .flow-panel .pr-flex {margin-block:10px}
+#flow .flow-panel .pr-box {border-color:var(--line);padding:16px 18px}
+.flow-person {display:flex;align-items:center;gap:2px;min-width:0}
+.flow-person .pr-avatar {flex-shrink:0}
+.flow-person button {overflow-wrap:anywhere;line-height:1.3;font-weight:500}
+#flow .flow-choice-inputs {display:grid;grid-template-columns:minmax(106px,1fr) minmax(0,3fr);gap:10px;margin-block:14px}
+#flow .flow-choice-inputs label:last-child {grid-column:1/-1}
+#flow .flow-choice>.btn {margin-top:8px}
+#flow .flow-choice small[title] {cursor:help;color:var(--accent-deep);font-weight:500}
+#flow .flow-drop[type=file] {height:auto;width:100%;padding:24px;border:2px dashed var(--line);cursor:pointer}
+#flow .flow-drop[type=file]:hover {background:var(--accent-soft);border-color:var(--accent)}
+#flow .flow-metrics {display:flex;flex-wrap:wrap;gap:8px;margin-block:18px 12px}
+#flow .flow-metric {flex:1 1 max(125px,calc((100% - 40px)/6));display:flex;flex-direction:column;justify-content:space-between;background:var(--surface);border-radius:16px;padding:12px}
+#flow .flow-metric small {margin:0 0 4px}
+#flow .flow-metric strong {font-size:22px;line-height:1.25}
+#flow .flow-report .table-wrap {border:1px solid var(--line-soft);border-radius:14px}
+#flow .flow-report .t th {background:var(--surface);font-weight:500;color:var(--ink)}
+#flow .flow-report .t :is(td,th):first-child {padding-left:14px}
+#flow .flow-report .t :is(td,th):last-child {padding-right:14px}
+#flow .flow-report .t tbody tr:hover td {background:#f6fbff}
+#flow .flow-team-filters {align-items:end}
+#flow .flow-panel .flow-team-heading {justify-content:space-between;margin:22px 0 8px}
+#flow .flow-team-heading h3 {margin:0}
+#flow .flow-team-heading .btn {padding-inline:24px}
+#flow .flow-report .t tr.flow-added td {background:var(--accent-soft)}
+#flow .flow-panel>details+.btn-accent {margin-top:18px}
+#flow .flow-team-filters label {flex:1 1 130px}
+#flow .table-wrap {margin:18px 0}
+#flow .t {font-size:14px}
+#flow .t td,#flow .t th {padding:10px 8px}
+#flow .t th {font-size:13px}
+#flow .t td:first-child {padding-left:0}
+#flow .t td:last-child {padding-right:0}
+#flow .t .flow-load {min-width:104px}
+#flow .t .flow-person {min-width:175px}
+#flow .t small {font-size:12px;line-height:1.4}
+#flow .t select {width:174px;height:36px;padding:6px}
+#flow progress {display:block;width:100%;height:12px;margin:4px 0;accent-color:var(--accent)}
+#flow .red {accent-color:#cb4242}
+#flow .yellow {accent-color:#dda124}
+#flow .green {accent-color:#209872}
+.flow-toast {position:fixed;bottom:26px;right:24px;max-width:min(450px,90vw);z-index:10;padding:14px 20px;background:#163c35;color:white;border-radius:14px;overflow-wrap:anywhere}
+.flow-toast.error {background:#8f2828}
+.flow-skeleton {padding:30px;color:var(--muted);background:linear-gradient(100deg,var(--surface) 22%,var(--line-soft) 44%,var(--surface) 66%);background-size:200% 100%;border-radius:16px}
+@media(prefers-reduced-motion:no-preference){.flow-skeleton{animation:flow-loading 1.6s linear infinite}@keyframes flow-loading{to{background-position:-200% 0}}}
+@media(max-width:900px){
+  #flow .pr-row {grid-template-columns:1fr 1fr;gap:8px 12px;padding-inline:0}
+  #flow .pr-row.flow-columns {display:none}
+  #flow .pr-row .flow-row-actions {align-items:start;flex-direction:row;gap:12px}
+  #flow .pr-row .btn {width:auto}
+  #flow .pr-tabs {gap:12px}
+  #flow .pr-tabs button {font-size:14px}
+  #flow label {max-width:100%}
+}
+@media(max-width:550px){
+  #flow .pr-tabs {gap:6px;justify-content:space-between}
+  #flow .pr-tabs button {flex:1;display:grid;justify-items:center;gap:6px;font-size:12px;white-space:nowrap}
+  #flow .pr-bar {gap:6px}
+  #flow .pr-bar .btn {font-size:12px;padding:6px 10px}
+  #flow .flow-search>label:first-child {flex-basis:100%}
+  #flow .flow-fields {grid-template-columns:1fr 1fr}
+  #pr-detail, #flow .flow-modal {border-radius:16px;max-height:calc(100dvh - 24px)}
+  #reviews .pr-dialog-header {gap:10px}
+  #reviews .pr-dialog-header button {font-size:13px;padding:7px 12px}
+  #flow .flow-panel>.pr-flex:first-child>.btn {flex:1 1 140px;white-space:normal}
+  #flow .flow-panel>label:not(:has([type=checkbox])),#flow .flow-panel details>label:not(:has([type=checkbox])) {display:grid;grid-template-columns:1fr;gap:4px}
+  #flow .flow-panel>label input:not([type=checkbox]),#flow .flow-panel details>label input:not([type=checkbox]) {width:100%}
+  #flow .flow-choice-inputs {grid-template-columns:1fr}
+  #flow .flow-info small {font-size:12px}
+  #flow .pr-row {grid-template-columns:minmax(100px,.85fr) minmax(148px,1.15fr)}
+}
+#flow [hidden] {display:none!important}
+
+/* Выбор в строке PR */
+.flow-picker {position:relative;min-width:0}
+.flow-picker>button::after {content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:9px}
+.flow-picker>button[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+#flow .flow-menu {position:absolute;top:calc(100% + 6px);right:0;z-index:6;width:min(400px,89vw);max-height:min(480px,65dvh);overflow:auto;scroll-margin:12px;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 24px #1020391c;padding:8px;text-align:left;overflow-wrap:anywhere}
+#flow .flow-menu details {padding:0;border:0}
+#flow .flow-menu summary {font-size:13px;padding:9px;border-radius:10px}
+#flow .flow-menu summary:hover,#flow .flow-choice[open]>.flow-person {background:var(--surface)}
+#flow .flow-menu .flow-person {display:flex;gap:10px;font-size:14px}
+.flow-menu .flow-person::-webkit-details-marker {display:none}
+.flow-menu .flow-person b {margin-left:auto;font-size:12px;color:var(--accent-deep);white-space:nowrap}
+#flow .flow-menu .flow-person small {margin:1px 0 0;font-size:12px}
+#flow .flow-options {border-bottom:1px solid var(--line-soft)}
+#flow .flow-options>small,#flow .flow-menu>small {padding:5px 9px}
+#flow .flow-reasons {padding:2px 9px 12px}
+#flow .flow-reasons button {margin-top:6px;width:100%}
+#flow .flow-menu .flow-choice-inputs {grid-template-columns:1fr;margin:4px 8px}
+#flow .flow-menu input {width:100%}
+#flow .flow-menu>label {margin:4px}
+#flow .flow-modal .flow-menu {left:0;right:auto;width:min(380px,74vw)}
+@media(max-width:900px) {
+  #flow .flow-queue .pr-row>div:first-child {grid-column:1/-1}
+  #flow .flow-queue .pr-row .flow-row-actions {grid-column:2;flex-direction:column;align-items:flex-end;gap:4px}
+  #flow .flow-queue .flow-menu {left:auto;right:0}
+  #flow .flow-menu {left:0;right:auto}
+}
+
+/* Переключатель списка PR */
+.flow-scope {position:relative}
+.flow-scope button {display:flex;align-items:center;gap:8px;border:0;background:var(--bg);color:var(--ink);cursor:pointer;font-weight:500;white-space:nowrap}
+.flow-scope .flow-scope-trigger {height:40px;padding:0 15px;border:1px solid var(--line);border-radius:22px}
+.flow-scope-trigger::after {content:"";width:7px;height:7px;margin:-3px 2px 0 5px;border:solid var(--accent-deep);border-width:0 1.7px 1.7px 0;transform:rotate(45deg)}
+.flow-scope-trigger[aria-expanded=true]::after {transform:rotate(225deg);margin-top:4px}
+.flow-scope .flow-scope-trigger:is(:hover,[aria-expanded=true]) {border-color:var(--accent);color:var(--accent-deep);background:var(--accent-soft)}
+.flow-scope-options {position:absolute;z-index:8;top:calc(100% + 7px);left:0;min-width:100%;width:max-content;padding:6px;background:var(--bg);border:1px solid var(--line-soft);border-radius:16px;box-shadow:0 8px 28px #1020391c,0 2px 6px #10203908}
+.flow-scope-options button {width:100%;min-height:40px;padding:8px 12px;border-radius:11px;text-align:left}
+.flow-scope-options button+button {margin-top:3px}
+.flow-scope-options button:hover {background:var(--surface)}
+.flow-scope-options button:focus-visible {outline-offset:-2px}
+.flow-scope-options button[aria-checked=true] {color:var(--accent-deep);background:var(--accent-soft)}
+.flow-scope-options button::after {content:"";width:6px;height:11px;margin:-3px 3px 0 auto;border:solid transparent;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.flow-scope-options button[aria-checked=true]::after {border-color:var(--accent-deep)}
+.flow-scope-count {font-size:12px;font-weight:600;padding:2px 7px;border-radius:12px;background:var(--accent-soft);color:var(--accent-deep)}
+.flow-scope-options [aria-checked=true] .flow-scope-count {background:var(--bg)}
+@media(max-width:600px) {
+  #flow .flow-search>label:first-child {flex-basis:100%}
+}
+
+#flow .flow-choice-tabs {display:flex;gap:4px;margin:2px 2px 8px;padding:4px;background:var(--surface);border-radius:14px}
+#flow .flow-choice-tabs button {flex:1;border:0;border-radius:11px;background:transparent;padding:9px 4px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;color:var(--muted)}
+#flow .flow-choice-tabs button[aria-pressed=true] {background:var(--bg);color:var(--accent-deep);box-shadow:0 1px 4px #1020391a}
+#flow .flow-menu .flow-person b {background:var(--accent-soft);border-radius:12px;padding:4px 8px}
+#flow .flow-menu .flow-preview {font-size:12px;background:var(--surface);border-radius:10px;padding:9px 12px}
+
+#pr-board #flow>.pr-bar,#pr-board #flow .flow-filters { background:var(--bg); padding:20px 24px }
+#pr-board #flow .pr-tabs { border:0; gap:10px; margin:24px 0 }
+#pr-board #flow .pr-tabs button { font-size:15px; padding:6px 14px; border:none; border-radius:30px; background:var(--line-soft) }
+#pr-board #flow .pr-tabs button[aria-pressed=true] { color:white; background:var(--accent) }
+#pr-board #flow .flow-list>.pr-row { padding:22px; background:var(--bg); border:0; margin-top:14px; border-radius:0 }
+#pr-board #flow .flow-columns { background:transparent; color:var(--muted) }
+#pr-board #flow .flow-info>strong { font-size:18px; letter-spacing:-.02em }
+
+/* Graph PR / Pull Requests — match the product canvas without changing the
+   Code Review router, filters or data. More-specific selectors ensure that
+   design.css (loaded after this stylesheet) cannot revert the form controls. */
+main.page > #reviews #pr-board { min-width: 0; padding-bottom: 30px }
+main.page > #reviews {
+  --queue-warn-bg: #fff7e7;
+  --queue-warn-ink: #80520e;
+  --queue-ok-bg: #e3f6ed;
+  --queue-ok-ink: #126346;
+}
+:root[data-theme=dark] main.page > #reviews {
+  --queue-warn-bg: #413420;
+  --queue-warn-ink: #ffd184;
+  --queue-ok-bg: #173c35;
+  --queue-ok-ink: #7ae3b0;
+}
+main.page > #reviews:has(> #flow) { margin-top: 28px; }
+main.page > #reviews:has(> #flow) > h1.display-xl { margin-bottom: 24px; font-size: clamp(36px,4.5vw,64px); }
+main.page > #reviews #flow {
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+main.page > #reviews #flow > .pr-bar {
+  gap: 10px;
+  padding: 16px 20px;
+  margin: 0 0 16px;
+  border: 1px solid var(--line-soft);
+  background: var(--bg);
+}
+main.page > #reviews #flow > .pr-bar .flow-summary { flex: 1 1 240px; min-width: 0 }
+main.page > #reviews #flow > .pr-bar .flow-summary :is(a,strong) { color: var(--ink); font-size: 17px; font-weight: 500; overflow-wrap: anywhere }
+main.page > #reviews #flow > .pr-bar small { color: var(--muted); margin: 4px 0 0; font-size: 12px }
+#flow .flow-auto {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 44px;
+  padding: 2px 8px; border: 0; border-radius: 8px; background: transparent;
+  text-align: left; font: 500 14px/18px var(--sans); cursor: pointer;
+}
+#flow .flow-auto small { font-weight: 400 }
+#flow .flow-auto:hover { background: var(--surface) }
+#flow .flow-auto:disabled { opacity: .65; cursor: progress }
+#flow .flow-track {
+  display: flex; flex: none; width: 40px; height: 24px; padding: 3px;
+  border-radius: 99px; background: var(--muted);
+}
+#flow .flow-track::after { content: ""; width: 18px; height: 18px; border-radius: 50%; background: #fff }
+#flow .flow-auto[aria-checked=true] .flow-track { justify-content: flex-end; background: var(--accent) }
+main.page > #reviews #flow .btn {
+  min-height: 40px;
+  height: auto;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font: 500 14px/20px var(--sans);
+  white-space: normal;
+}
+main.page > #reviews #flow .btn-accent {
+  background: var(--accent); color: #fff; border-color: var(--accent);
+}
+main.page > #reviews #flow .btn-accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff }
+main.page > #reviews #flow .btn-outline { background: var(--bg); color: var(--accent-deep); border-color: var(--accent) }
+main.page > #reviews #flow .btn-outline:hover { background: var(--accent); color: #fff }
+main.page > #reviews #flow > .pr-tabs {
+  display: flex;
+  gap: 8px;
+  border: 0;
+  margin: 0 0 14px;
+  padding: 0;
+}
+main.page > #reviews #flow > .pr-tabs button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 38px; padding: 8px 15px; border: 1px solid transparent; border-radius: 999px;
+  color: var(--ink); background: var(--bg); font: 500 14px/20px var(--sans); white-space: nowrap;
+}
+main.page > #reviews #flow > .pr-tabs button b { background: var(--accent-soft); color: var(--accent-deep); padding: 2px 6px; min-width: 22px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; line-height: 16px; }
+main.page > #reviews #flow > .pr-tabs button:is(:hover,[aria-pressed=true]) { background: var(--accent); color: #fff; border-color: var(--accent) }
+main.page > #reviews #flow > .pr-tabs button:is(:hover,[aria-pressed=true]) b { background: transparent; color: #fff }
+main.page > #reviews #flow > .flow-filters,
+main.page > #reviews #pr-board #pr-filters {
+  margin: 0 0 14px;
+  padding: 14px 20px;
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+}
+main.page > #reviews #flow .flow-search { align-items: center; gap: 8px }
+main.page > #reviews #flow .flow-search > label:first-child { flex: 1 1 230px; min-width: 0 }
+main.page > #reviews #flow .flow-search > small { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums }
+main.page > #reviews #flow .flow-fields { gap: 12px; padding-top: 14px }
+main.page > #reviews #flow label { color: var(--muted) }
+main.page > #reviews :is(#flow,#pr-legacy) :is(input:not([type=checkbox]),select) {
+  min-width: 0;
+  min-height: 42px;
+  max-width: 100%;
+  height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/20px var(--sans);
+}
+main.page > #reviews #flow .flow-panel input[type=file] { height: auto }
+main.page > #reviews #flow .flow-scope-trigger { min-height: 42px; border-radius: 9px; background: var(--bg); }
+main.page > #reviews #flow .flow-scope-options button[aria-checked=true] { color: #fff; background: var(--accent) }
+main.page > #reviews #flow .flow-scope-options button[aria-checked=true]::after { border-color: #fff }
+main.page > #reviews #flow .flow-scope-options [aria-checked=true] .flow-scope-count { background: none; color: #fff }
+main.page > #reviews #flow .flow-scope-options { border-color: var(--line-soft); background: var(--bg) }
+main.page > #reviews #flow .flow-notice:empty { display: none }
+main.page > #reviews #flow .flow-warning { color: var(--queue-warn-ink); background: var(--queue-warn-bg); border-radius: 8px; margin: 0 0 12px; }
+main.page > #reviews #flow > .flow-list {
+  display: grid; gap: 10px; min-width: 0;
+}
+main.page > #reviews #flow > .flow-list > .pr-row {
+  display: grid;
+  grid-template-columns: minmax(0,2fr) minmax(134px,.85fr) minmax(175px,1.05fr) minmax(154px,.9fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line-soft);
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--bg);
+}
+main.page > #reviews #flow > .flow-list.flow-queue > .pr-row {
+  grid-template-columns: minmax(0,2fr) minmax(160px,1fr) minmax(176px,.8fr);
+}
+main.page > #reviews #flow > .flow-list > .pr-row.flow-columns {
+  padding: 6px 20px 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+  border: none;
+  background: transparent;
+}
+main.page > #reviews #flow > .flow-list > .pr-row:not(.flow-columns):hover { background: var(--bg); border-color: var(--accent) }
+main.page > #reviews #flow .flow-info { min-width: 0; overflow-wrap: anywhere }
+main.page > #reviews #flow .flow-info > a {
+  display: inline-block; color: var(--ink); font-size: 16px; font-weight: 500; line-height: 1.35; text-decoration: none;
+}
+main.page > #reviews #flow .flow-info > a:hover { color: var(--accent-deep); text-decoration: underline }
+main.page > #reviews #flow .flow-info small { color: var(--muted); margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+main.page > #reviews #flow .flow-info > strong { font-size: 15px; font-weight: 500; letter-spacing: -.01em }
+main.page > #reviews #flow .flow-row-actions { align-items: stretch; gap: 6px; min-width: 0 }
+main.page > #reviews #flow .flow-row-actions > .flow-picker,
+main.page > #reviews #flow .flow-row-actions .flow-picker > button { min-width: 0; width: 100%; }
+main.page > #reviews #flow .flow-row-actions .flow-picker > button {
+  min-height: 42px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent-deep); background: var(--bg);
+}
+main.page > #reviews #flow .flow-row-actions .flow-picker > button:is(:hover,[aria-expanded=true]) { background: var(--accent); color: #fff; }
+main.page > #reviews #flow .flow-row-links { justify-content: center; gap: 4px 12px; width: 100%; }
+main.page > #reviews #flow .pr-text { color: var(--accent-deep); line-height: 1.4; font-size: 13px; }
+main.page > #reviews #flow .flow-hide { color: var(--muted) }
+main.page > #reviews #flow .flow-hide:hover { color: var(--danger) }
+main.page > #reviews #flow .flow-empty {
+  padding: 34px 20px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 0; color: var(--ink)
+}
+main.page > #reviews #flow .pr-tag { border-radius: 999px; font-size: 12px; padding: 3px 8px; font-weight: 500; background: var(--accent-soft); color: var(--accent-deep) }
+main.page > #reviews #flow .pr-tag.attention { background: var(--queue-warn-bg); color: var(--queue-warn-ink) }
+main.page > #reviews #flow .pr-tag.late { background: var(--danger-soft); color: var(--danger) }
+main.page > #reviews #flow .pr-tag.flow-on-time { background: var(--queue-ok-bg); color: var(--queue-ok-ink) }
+main.page > #reviews #flow .flow-menu {
+  width: min(386px,calc(100vw - 32px)); padding: 10px; border-color: var(--line); background: var(--bg); border-radius: 14px;
+}
+main.page > #reviews #flow .flow-choice-tabs button[aria-pressed=true] {
+  color: #fff; background: var(--accent); box-shadow: none;
+}
+main.page > #reviews #flow .flow-menu .flow-person b { border-radius: 999px; background: var(--accent); color: #fff; }
+main.page > #reviews #pr-board #pr-legacy {
+  margin: 16px 0 0; padding: 14px 20px; border: 1px solid var(--line-soft); background: var(--bg);
+}
+main.page > #reviews #pr-board #pr-legacy > summary { color: var(--muted); font-size: 13px; padding: 4px 0; }
+main.page > #reviews #pr-board #pr-legacy[open] > summary { color: var(--ink); margin-bottom: 14px; }
+main.page > #reviews #pr-board #pr-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(110px,1fr));
+  gap: 12px 16px;
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: var(--accent);
+  color: #fff;
+}
+main.page > #reviews #pr-board #pr-stats div {
+  display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 5px;
+  background: transparent; padding: 0; color: #fff; font-size: 12px; line-height: 1.35;
+}
+main.page > #reviews #pr-board #pr-stats div b { color: #fff; font-size: 23px; font-variant-numeric: tabular-nums; line-height: 1.15 }
+main.page > #reviews #pr-board #pr-stats [aria-label] { color: #fff }
+main.page > #reviews #pr-board #pr-load { border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft) }
+main.page > #reviews #pr-board #pr-list > .pr-row { background: var(--bg); gap: 14px; padding: 16px; margin-top: 10px; border: 1px solid var(--line-soft) }
+main.page > #reviews #pr-board #pr-list > .pr-row:hover { background: var(--bg); border-color: var(--accent) }
+@media(max-width: 960px) {
+  main.page > #reviews #flow > .pr-bar:has(.flow-auto) .flow-summary { flex-basis: 100% }
+}
+@media(max-width: 900px) {
+  main.page > #reviews #flow > .flow-list > .pr-row,
+  main.page > #reviews #flow > .flow-list.flow-queue > .pr-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 12px }
+  main.page > #reviews #flow > .flow-list > .pr-row.flow-columns { display: none }
+  main.page > #reviews #flow > .flow-list > .pr-row > .flow-info:first-child { grid-column: 1 / -1 }
+  main.page > #reviews #flow > .flow-list > .pr-row > .flow-row-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px }
+  main.page > #reviews #flow .flow-row-actions > .flow-picker { width: auto; }
+  main.page > #reviews #flow .flow-row-links { width: auto; justify-content: flex-start }
+  main.page > #reviews #flow .flow-menu { left: 0; right: auto; }
+}
+@media(max-width: 540px) {
+  #flow .flow-auto { flex-basis: 100%; justify-content: space-between; padding-inline: 0 }
+  #flow .pr-bar:has(.flow-auto) > .btn { flex: 1 1 auto }
+  #flow .pr-bar:has(.flow-auto) > .btn-accent { flex-basis: 100% }
+  main.page > #reviews #flow :is(.pr-bar,.flow-filters),
+  main.page > #reviews #pr-board #pr-filters { padding: 12px; }
+  main.page > #reviews #flow .pr-tabs { gap: 6px; }
+  main.page > #reviews #flow > .pr-tabs button { flex: 0 1 auto; min-height: 34px; padding: 6px 9px; gap: 4px; font-size: 12px; }
+  main.page > #reviews #flow > .pr-tabs button b { padding: 1px 4px; font-size: 11px; min-width: 18px }
+  main.page > #reviews #flow .flow-search > label:first-child { flex-basis: 100%; }
+  main.page > #reviews #flow .flow-search > small { margin-left: 0 }
+  main.page > #reviews #flow .flow-fields { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px }
+  main.page > #reviews #flow > .flow-list > .pr-row,
+  main.page > #reviews #flow > .flow-list.flow-queue > .pr-row { padding: 14px; }
+  main.page > #reviews #flow > .flow-list.flow-queue > .pr-row:not(.flow-columns) { grid-template-columns: minmax(0,1fr) }
+  main.page > #reviews #flow > .flow-list > .pr-row > .flow-row-actions { flex-direction: column; align-items: stretch; }
+  main.page > #reviews #flow .flow-row-actions > .flow-picker { width: 100%; }
+  main.page > #reviews #flow .flow-row-actions .flow-picker > button { width: 100%; }
+  main.page > #reviews #flow .flow-menu { left: 0; right: auto; width: min(100%,calc(100vw - 48px)) }
+  main.page > #reviews #flow .flow-row-links { justify-content: flex-start; }
+  main.page > #reviews #pr-board #pr-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+  main.page > #reviews #pr-board #pr-legacy { padding: 12px; }
+}
+@media(prefers-reduced-motion: reduce) {
+  main.page > #reviews #pr-board * { scroll-behavior: auto }
+}

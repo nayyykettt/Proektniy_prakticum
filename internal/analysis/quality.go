@@ -18,6 +18,19 @@ type QualityScore struct {
 	Factors []QualityFactor `json:"factors"`
 }
 
+// Comparable checks that both periods have the same measured factors and weights.
+func (s *QualityScore) Comparable(other *QualityScore) bool {
+	if s == nil || other == nil || len(s.Factors) != len(other.Factors) {
+		return false
+	}
+	for i, f := range s.Factors {
+		if f.Title != other.Factors[i].Title || f.Weight != other.Factors[i].Weight {
+			return false
+		}
+	}
+	return true
+}
+
 // AssessQuality учитывает только показатели, для которых есть данные.
 func AssessQuality(s metrics.Summary) *QualityScore {
 	var factors []QualityFactor

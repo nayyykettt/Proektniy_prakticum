@@ -398,21 +398,6 @@ progress.bar-ink { width: 120px; }
 .log summary:hover { color: var(--accent); }
 .log .table-wrap { margin-top: 16px; }
 
-/* Список проектов */
-.plist { display: flex; flex-direction: column; padding-bottom: 64px; }
-.plist-row { display: grid; grid-template-columns: 56px minmax(0, 2.2fr) minmax(0, 3fr) minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 1.3fr) 220px;
-  gap: 16px; align-items: center; padding: 24px 0; border-top: 1px solid var(--line); }
-.plist-row:last-child { border-bottom: 1px solid var(--line); }
-.plist-head { padding: 0 0 12px; border-top: 0; font-size: 14px; color: var(--muted); }
-.plist-num { font-size: 16px; color: var(--muted); }
-.plist-name { font-size: 24px; font-weight: 500; letter-spacing: -.01em; text-decoration: none; line-height: 1.2; overflow-wrap: anywhere; }
-.plist-repo { font-size: 15px; overflow-wrap: anywhere; }
-.plist-t1 { font-size: 16px; }
-.plist-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.plist-err { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.plist-ago { font-size: 16px; }
-.plist-act { margin: 0; justify-self: end; }
-
 .empty { padding: 48px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .empty-title { font-size: 32px; font-weight: 500; letter-spacing: -.01em; }
 
@@ -452,31 +437,42 @@ progress.bar-ink { width: 120px; }
 .members .small { font-size: 14px; }
 .error-back { padding: 0 0 40px; }
 
-/* Вход и регистрация */
-html:has(.auth) { scrollbar-gutter: stable; }
-.auth { flex-grow: 1; display: grid; grid-template-columns: minmax(0, 57fr) minmax(496px, 43fr); gap: 16px; padding: 16px; min-height: 100vh; width: 100%; }
-.auth-art { position: sticky; top: 16px; height: calc(100svh - 32px); container-type: size; border-radius: var(--radius); overflow: hidden;
-  background: linear-gradient(135deg, #b2d6ed, #62a5cf); }
-.auth-art img, .auth-art video { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%;
-  object-fit: cover; object-position: 40% 50%; }
-.auth-art:has(video:not([hidden])) img { visibility: hidden; }
-@container (aspect-ratio < 20 / 21) {
-  .auth-art img, .auth-art video { height: 105cqw; mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent); }
+/* Вход и регистрация. Одинаковый силуэт панели при переключении режима. */
+html:has(> body > main.bare > .auth) { scrollbar-gutter: stable; }
+.auth {
+  --auth-inset: 16px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--auth-inset); padding: var(--auth-inset);
+  min-height: 100svh; width: 100%; color: var(--ink);
 }
-@media (prefers-reduced-motion: reduce) { .status.running svg { animation: none; } }
-.auth-main { display: flex; align-items: flex-start; justify-content: center; padding: 48px; }
-.auth-mlogo { display: none; position: sticky; top: 0; z-index: 2; padding: 16px 0; background: var(--bg); border-bottom: 1px solid var(--surface); }
-.auth-mlogo .brand { font-size: 28px; }
-.auth-mlogo .brand-plus { font-size: 32px; }
+.auth-art {
+  position: sticky; top: var(--auth-inset); align-self: start;
+  height: calc(100svh - var(--auth-inset) - var(--auth-inset));
+  border-radius: 24px; overflow: hidden; isolation: isolate;
+  color: white; background: var(--accent);
+}
+.auth-intro { padding: 8svh 32px 0; position: relative; z-index: 1; }
+.auth-intro strong { display: block; font-size: min(4.45vw, 6.4svh, 64px); font-weight: 500; line-height: 1; letter-spacing: -.04em; }
+.auth-intro p { margin-top: min(2.4svh, 24px); max-width: 540px; font-size: clamp(16px, 2.5svh, 20px); line-height: 1.4; }
+.auth-art img, .auth-art video { position: absolute; bottom: 0; left: 0; width: 100%; height: 92.2%; object-fit: fill; }
+/* В видеодорожке яркость задаёт прозрачность белых линий волны. */
+.auth-art video { mix-blend-mode: screen; }
+.auth-art:has(video[data-playing]) img { visibility: hidden; }
+[data-theme=dark] .auth-art { background: #011425 url(auth-dark.svg) center / contain no-repeat; }
+[data-theme=dark] .auth-art > * { display: none; }
+
+.auth-main { display: flex; align-items: flex-start; justify-content: center; min-width: 0;
+  padding: calc(clamp(24px, 6.7svh, 52px) - var(--auth-inset)) 24px; }
 .auth-box { width: 100%; max-width: 440px; container-type: inline-size; display: flex; flex-direction: column; gap: 24px; }
-.auth-switch { position: relative; display: inline-grid; grid-template-columns: auto auto; background: var(--surface);
-  touch-action: pan-y; user-select: none; }
+.auth-switch { position: relative; display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 284px); background: var(--surface); touch-action: pan-y; user-select: none; }
 .auth-switch a, .auth-selection { grid-row: 1; }
 .auth-switch a:first-of-type, .auth-selection { grid-column: 1; }
 .auth-switch a:last-of-type, .auth-switch:has(a:last-of-type[aria-current]) .auth-selection:not([data-moving]) { grid-column: 2; }
 .auth-selection { border-radius: 999px; background: var(--bg); pointer-events: none; }
 .auth-switch .auth-selection[data-moving] { position: absolute; grid-area: auto; inset: 4px auto 4px 0; }
-.auth-switch a { z-index: 1; padding: 10px 22px; color: var(--muted); font-weight: 500; }
+.auth-switch a { z-index: 1; padding: 10px clamp(12px, 2vw, 22px); text-align: center;
+  color: var(--muted); font-weight: 500; }
 .auth-switch a[aria-current], .auth-switch a:hover { background: transparent; color: var(--ink); }
 .auth-switch a[aria-current] { cursor: grab; }
 .auth-switch a[aria-current]:active { cursor: grabbing; }
@@ -485,15 +481,60 @@ html:has(.auth) { scrollbar-gutter: stable; }
 .auth-head .display-l { font-size: min(56px, 11.5cqi); }
 .auth-head .lead { font-size: 18px; line-height: 1.5; min-height: 2lh; }
 .auth-foot { font-size: 16px; color: var(--muted); }
-@media (width > 1080px) and (height < 800px) {
-  .auth-main { padding-block: 24px; }
+.auth-form .field input:not(:placeholder-shown) { background: #e8f0fe; }
+[data-theme=dark] .auth-form .field input { background: #153247; }
+.auth-form .hint:empty { display: none; }
+@media (max-height: 840px) {
+  .auth-main { padding-block: calc(24px - var(--auth-inset)); }
   .auth-box, .auth-form { gap: 16px; }
-  .auth-form .field input { height: 48px; }
 }
+@media (max-width: 1150px) {
+  html:has(> body > main.bare > .auth) { scrollbar-gutter: auto; }
+  .auth { --auth-inset: 0px; grid-template-columns: minmax(0, 1fr); }
+  .auth-art { display: none; }
+}
+@media (max-width: 760px) {
+  .auth-main { padding-inline: 20px; }
+  .auth-head .lead { font-size: 16px; min-height: 0; }
+  .auth-form .field input { font-size: 16px; }
+  .auth-foot { font-size: 15px; }
+}
+/* Match the earlier desktop authorization form's visual size without changing
+   the illustration, its motion, the shared layout, or the mobile form. */
+@media (min-width: 1151px) {
+  .auth-box { max-width: 550px; gap: 30px; }
+  .auth-form { gap: 30px; }
+  .auth-switch { width: min(100%, 355px); }
+  .auth-switch a { padding: 12px clamp(15px, 2vw, 27px); font-size: 20px; }
+  .auth-head { gap: 15px; }
+  .auth-head .display-l { font-size: min(70px, 11.5cqi); }
+  .auth-head .lead { font-size: 22px; }
+  .auth .field { gap: 10px; font-size: 20px; }
+  .auth .field input { height: 70px; padding-inline: 20px; font-size: 22px; }
+  .auth .field .hint { font-size: 17px; }
+  .auth .btn-wide { height: 75px; font-size: 22px; }
+  .auth-foot { font-size: 20px; }
+}
+@media (min-width: 1151px) and (max-height: 1050px) {
+  .auth-box, .auth-form { gap: 20px; }
+  .auth-head { gap: 8px; }
+  .auth .field { gap: 6px; }
+}
+@media (min-width: 1151px) and (max-height: 840px) {
+  .auth-box, .auth-form { gap: 12px; }
+  .auth-switch a { padding-block: 10px; font-size: 16px; }
+  .auth-head .display-l { font-size: min(56px, 11.5cqi, 8svh); }
+  .auth-head .lead { font-size: 18px; }
+  .auth .field { font-size: 16px; }
+  .auth .field input { height: 56px; padding-inline: 16px; font-size: 18px; }
+  .auth .field .hint { font-size: 14px; }
+  .auth .btn-wide { height: 60px; font-size: 18px; }
+  .auth-foot { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .status.running svg { animation: none; } }
 
 /* Адаптивность. Мобильная версия (≤ 760 px) повторяет макеты «· мобайл» из «TeamPulse в стиле Т1». */
 @media (max-width: 1280px) {
-  .plist-row { grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1.8fr) 100px 170px 120px auto; }
   .rlist-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 150px 140px auto; }
 }
 @media (max-width: 1080px) {
@@ -503,22 +544,10 @@ html:has(.auth) { scrollbar-gutter: stable; }
   .split { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .split-wide { padding: 32px; }
   .row-2, .row-heat { grid-template-columns: minmax(0, 1fr); }
-  .plist-head { display: none; }
-  .plist-row { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "num name act" "num repo repo" "num t1 t1" "num status ago"; gap: 8px 16px; }
-  .plist-row:nth-child(2) { border-top: 0; }
-  .plist-num { grid-area: num; align-self: start; padding-top: 6px; } .plist-name { grid-area: name; } .plist-repo { grid-area: repo; }
-  .plist-t1 { grid-area: t1; } .plist-status { grid-area: status; } .plist-ago { grid-area: ago; text-align: right; } .plist-act { grid-area: act; }
-  /* Без шапки таблицы колонке «Т1 Код» нужна подпись */
-  .plist-t1::before { content: "Т1 Код: "; color: var(--muted); }
   .rlist-head { display: none; }
   .rlist-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
   .rlist-row:nth-child(2) { border-top: 0; }
   .rlist-row .dl { grid-column: 1 / -1; justify-content: flex-start; }
-  .auth { grid-template-columns: minmax(0, 1fr); padding-top: 0; }
-  .auth-art { display: none; }
-  .auth-mlogo { display: flex; }
-  .auth-main { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 24px; padding: 0 48px 48px; }
-  .auth-box { align-self: center; }
   .tabs .crumb { display: none; }
 }
 @media (max-width: 760px) {
@@ -553,15 +582,9 @@ html:has(.auth) { scrollbar-gutter: stable; }
   .filterbar .seg a { flex: 1; padding: 10px 6px; text-align: center; }
   label.inline select { min-width: 0; }
 
-  /* Вход и регистрация */
-  .auth { gap: 8px; padding: 0 8px 8px; }
-  .auth-main { padding: 0 8px 40px; }
-
   /* Списки проектов и отчётов — карточки в столбик */
-  .plist-row, .rlist-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-  .plist-head, .rlist-head { display: none; }
-  .plist-ago { text-align: left; }
-  .plist-act { justify-self: auto; }
+  .rlist-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .rlist-head { display: none; }
   .dl { justify-content: flex-start; flex-wrap: wrap; }
 
   /* Генерация отчёта */
@@ -600,7 +623,7 @@ html:has(.auth) { scrollbar-gutter: stable; }
   .table-wrap .t.t-sm { min-width: 480px; }
 }
 @media print {
-  .topbar, .filterbar, .hero-actions form, .footer, script, .plist-act { display: none !important; }
+  .topbar, .filterbar, .hero-actions form, .footer, script, .project-sync form { display: none !important; }
   .split, .block, .row-2, .kpi, .panel { break-inside: avoid; }
   .kpi, .panel { border: 1px solid var(--line); }
 }

@@ -4,6 +4,7 @@ package httpx
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -225,8 +226,10 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password str
 }
 
 func (a *Auth) startSession(w http.ResponseWriter, u domain.User) {
+	session := a.Box.NewSession(strconv.FormatInt(u.ID, 10), sessionTTL)
+	a.setMarker(w, session, int(sessionTTL.Seconds()))
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: a.Box.NewSession(strconv.FormatInt(u.ID, 10), sessionTTL), Path: "/",
+		Name: cookieName, Value: session, Path: "/",
 		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
 	})
 }
@@ -236,6 +239,7 @@ func (a *Auth) LoggedIn(r *http.Request) bool { return a.identify(r).user.ID != 
 
 // Logout удаляет сессию.
 func (a *Auth) Logout(w http.ResponseWriter) {
+	a.setMarker(w, "", -1)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
 		Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
 }
@@ -301,3 +305,22 @@ func safeNext(next string) string {
 
 // SafeNext — экспортируемая версия для обработчика входа.
 func SafeNext(next string) string { return safeNext(next) }
+
+// Маркер не принимается сервером для авторизации. Он позволяет закрыть
+// автономный экран при смене сессии, не раскрывая HttpOnly cookie.
+func marker(session string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("offline:"+session)))
+}
+
+func (a *Auth) setMarker(w http.ResponseWriter, session string, ttl int) {
+	http.SetCookie(w, &http.Cookie{Name: "tp_view", Value: marker(session), Path: "/", MaxAge: ttl, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
+}
+
+func (a *Auth) OfflineSession(r *http.Request) (string, int64) {
+	s := current(r).session
+	_, exp, ok := a.Box.SessionDetails(s)
+	if !ok {
+		return "", 0
+	}
+	return marker(s), exp
+}

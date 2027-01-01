@@ -2,7 +2,7 @@ package metrics
 
 import (
 	"math"
-	"sort"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -38,13 +38,27 @@ func ratioPlain(n, d int) *float64 {
 
 func median(v []float64) *float64 { return percentile(v, 0.5) }
 
-// percentile — линейная интерполяция между ближайшими рангами.
 func percentile(v []float64, q float64) *float64 {
-	if len(v) == 0 {
+	return sortedPercentile(sortedCopy(v), q)
+}
+
+// medianAndP85 сортирует выборку один раз для обоих показателей отчёта.
+func medianAndP85(v []float64) (*float64, *float64) {
+	s := sortedCopy(v)
+	return sortedPercentile(s, 0.5), sortedPercentile(s, 0.85)
+}
+
+func sortedCopy(v []float64) []float64 {
+	s := slices.Clone(v)
+	slices.Sort(s)
+	return s
+}
+
+// sortedPercentile линейно интерполирует соседние значения упорядоченной выборки.
+func sortedPercentile(s []float64, q float64) *float64 {
+	if len(s) == 0 {
 		return nil
 	}
-	s := append([]float64(nil), v...)
-	sort.Float64s(s)
 	pos := q * float64(len(s)-1)
 	lo := int(math.Floor(pos))
 	hi := int(math.Ceil(pos))

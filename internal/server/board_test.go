@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -138,7 +139,7 @@ func TestBoardTaskAward(t *testing.T) {
 	}
 	change(http.StatusBadRequest, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Ошибка"}, "points": {"-1"}})
 	created := change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Проверить импорт"}, "points": {"15"}})
-	if !strings.Contains(created, `class="board-card-points">15 баллов`) {
+	if !strings.Contains(created, `class="board-card-weight" aria-label="Цена: 15 баллов">15<span class="weight-plus" aria-hidden="true">+</span>`) {
 		t.Fatal("открытая карточка не показывает цену")
 	}
 	closeForm := url.Values{"action": {"card-close"}, "card": {"4"}, "column": {"3"}, "title": {"Проверить импорт"}, "points": {"20"}}
@@ -150,7 +151,7 @@ func TestBoardTaskAward(t *testing.T) {
 	}
 	closeForm.Set("author", fmt.Sprint(local[0].AuthorID))
 	body := change(http.StatusOK, closeForm)
-	if !strings.Contains(body, "+20 баллов · Алиса") || !strings.Contains(body, "Задание закрыто, баллы начислены") {
+	if !strings.Contains(body, `aria-label="Начислено 20 баллов · Алиса">20<span class="weight-plus" aria-hidden="true">+</span><span class="weight-author"> · Алиса</span>`) || !strings.Contains(body, "Задание закрыто, баллы начислены") {
 		t.Fatal("доска не показывает начисление")
 	}
 	change(http.StatusConflict, closeForm)
@@ -159,7 +160,10 @@ func TestBoardTaskAward(t *testing.T) {
 		t.Fatalf("цена закрытого задания изменилась: %+v", card)
 	}
 	change(http.StatusOK, url.Values{"action": {"card-delete"}, "card": {"4"}})
-	change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Памятка"}, "points": {"0"}})
+	zero := change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Памятка"}, "points": {"0"}})
+	if strings.Contains(zero, `class="board-card-weight"`) {
+		t.Fatal("у карточки с нулевой ценой не должно быть метки веса")
+	}
 	change(http.StatusOK, url.Values{"action": {"card-close"}, "card": {"5"}, "column": {"1"}, "title": {"Памятка"}})
 	if err := e.app.Store.MergeAuthors(ctx, projectID, local[1].AuthorID, local[0].AuthorID); err != nil {
 		t.Fatal(err)
@@ -231,7 +235,7 @@ func TestDeliveryJournal(t *testing.T) {
 	post(journal+"?task=4", url.Values{"action": {"work-verify"}})
 	post(journal, url.Values{"action": {"review"}, "ref": {"project!42"}, "author": {workerID}, "reviewer": {reviewerID},
 		"ready": {date(-48 * time.Hour)}, "reviewed": {date(-47 * time.Hour)}})
-	post(journal, url.Values{"action": {"release"}, "mode": {"agent"}, "tool": {"codex"}, "security": {"failed"}, "risk": {"high"}, "review_minutes": {"0"}, "ref": {"v1"}, "author": {workerID},
+	post(journal, url.Values{"action": {"release"}, "mode": {"agent"}, "tool": {"codex"}, "security": {"failed"}, "risk": {"high"}, "review_minutes": {"0"}, "ref": {"v1&hotfix"}, "author": {workerID},
 		"released": {date(-20 * 24 * time.Hour)}, "incident": {date(-18 * 24 * time.Hour)}, "kind": {"regression"}})
 
 	d, err := e.app.Analyze(ctx, p.ID, app.DefaultPeriod(30, now), app.Scope{})
@@ -257,6 +261,26 @@ func TestDeliveryJournal(t *testing.T) {
 		}
 		if resp.StatusCode != http.StatusOK || !strings.Contains(body, label) {
 			t.Errorf("%s: %d, missing %q", path, resp.StatusCode, label)
+		}
+	}
+	team := domain.Team{ProjectID: p.ID, Name: "Delivery", MemberIDs: []int64{people[0].AuthorID}}
+	if err := e.app.Store.SaveTeam(ctx, &team); err != nil {
+		t.Fatal(err)
+	}
+	filters := url.Values{"from": {"2026-01-01"}, "to": {"2026-01-31"}, "team": {fmt.Sprint(team.ID)}}
+	filtered := journal + "?" + filters.Encode()
+	resp, body := owner.get(filtered + "&review=project%2142")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("журнал с фильтрами: %d", resp.StatusCode)
+	}
+	for key := range filters {
+		if !strings.Contains(body, fmt.Sprintf(`type="hidden" name="%s" value="%s"`, key, filters.Get(key))) {
+			t.Errorf("форма выбора задачи потеряла %s", key)
+		}
+	}
+	for _, suffix := range []string{"&review=project%2142#reviews", "&change=v1%26hotfix#releases", "#reviews"} {
+		if !strings.Contains(html.UnescapeString(body), `href="`+filtered+suffix+`"`) {
+			t.Errorf("не найдена ссылка %s%s", filtered, suffix)
 		}
 	}
 }

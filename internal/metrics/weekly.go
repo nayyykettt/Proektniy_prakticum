@@ -48,7 +48,7 @@ func weekly(ds *domain.Dataset, p domain.Period, f Filter) []WeekPoint {
 		}
 	}
 	for _, is := range ds.Issues {
-		if is.ClosedAt == nil || (f != nil && !f.has(is.AssigneeID)) {
+		if is.ClosedAt == nil || !f.has(is.AssigneeID) {
 			continue
 		}
 		if i := at(*is.ClosedAt); i >= 0 {

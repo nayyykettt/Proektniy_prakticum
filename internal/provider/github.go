@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ type GitHub struct {
 	base, token string
 	client      *http.Client
 	exhausted   bool
+	retryAt     time.Time
 }
 
 var githubPath = regexp.MustCompile(`^/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$`)
@@ -39,6 +41,34 @@ func NewGitHub(raw, token string) *GitHub {
 	return &GitHub{base: "https://api.github.com/repos" + repo, token: token, client: secure.NewRemoteClient(false, 25*time.Second)}
 }
 
+// RetryAt используется фоновым обработчиком и при точечном обновлении PR.
+func (g *GitHub) RetryAt() time.Time { return g.retryAt }
+
+func (g *GitHub) recordQuota(r *http.Response) {
+	limited := r.StatusCode == http.StatusTooManyRequests || r.StatusCode == http.StatusForbidden && r.Header.Get("Retry-After") != ""
+	if !limited && r.Header.Get("X-RateLimit-Remaining") != "0" {
+		return
+	}
+	g.exhausted = true
+	now := time.Now().UTC()
+	g.retryAt = now.Add(time.Minute)
+	if v := r.Header.Get("Retry-After"); v != "" {
+		if seconds, err := strconv.ParseInt(v, 10, 32); err == nil && seconds > 0 {
+			g.retryAt = now.Add(time.Duration(seconds) * time.Second)
+		} else if at, err := http.ParseTime(v); err == nil && at.After(now) {
+			g.retryAt = at.UTC()
+		}
+	}
+	if r.Header.Get("X-RateLimit-Remaining") == "0" {
+		if reset, err := strconv.ParseInt(r.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			if at := time.Unix(reset, 0).UTC().Add(time.Second); at.After(g.retryAt) {
+				g.retryAt = at
+			}
+		}
+	}
+}
+
+var ErrPartialPulls = errors.New("Загружена часть PR. Для продолжения нажмите «Обновить PR»")
 var errQuota = errors.New("лимит API GitHub исчерпан, повторите позже или подключите токен")
 
 func (g *GitHub) request(ctx context.Context, method, path string, input, out any) (bool, error) {
@@ -77,7 +107,7 @@ func (g *GitHub) request(ctx context.Context, method, path string, input, out an
 			continue
 		}
 		defer res.Body.Close()
-		g.exhausted = res.Header.Get("X-RateLimit-Remaining") == "0"
+		g.recordQuota(res)
 		if res.StatusCode == 429 || res.StatusCode == 403 && (g.exhausted || res.Header.Get("Retry-After") != "") {
 			return false, errQuota
 		}
@@ -116,19 +146,23 @@ func ghPages[T any](ctx context.Context, g *GitHub, path string, visit func(T) b
 	return errors.New("превышен лимит страниц GitHub")
 }
 
-type ghUser struct{ Login, Type string }
+type ghUser struct {
+	Login, Type string
+	ID          int64
+}
 type ghPR struct {
 	Number             int
 	Title, Body, State string
 	HTML               string `json:"html_url"`
 	Draft              bool
-	Head, Base         struct{ Ref string }
+	Head, Base         struct{ Ref, SHA string }
 	User               ghUser
-	Reviewers          []ghUser   `json:"requested_reviewers"`
-	Created            time.Time  `json:"created_at"`
-	Updated            time.Time  `json:"updated_at"`
-	Merged             *time.Time `json:"merged_at"`
-	Closed             *time.Time `json:"closed_at"`
+	Teams              []struct{ Slug string } `json:"requested_teams"`
+	Reviewers          []ghUser                `json:"requested_reviewers"`
+	Created            time.Time               `json:"created_at"`
+	Updated            time.Time               `json:"updated_at"`
+	Merged             *time.Time              `json:"merged_at"`
+	Closed             *time.Time              `json:"closed_at"`
 }
 
 func human(login, author string) bool {
@@ -177,6 +211,15 @@ func (g *GitHub) Pulls(ctx context.Context, old []*domain.Pull, meta *domain.Pul
 			}
 			return 1
 		}
+		if a.State == "opened" && (len(a.Remote) > 0) != (len(b.Remote) > 0) {
+			if len(a.Remote) > 0 {
+				return -1
+			}
+			return 1
+		}
+		if a.CreatedAt.Equal(b.CreatedAt) {
+			return a.IID - b.IID
+		}
 		return a.CreatedAt.Compare(b.CreatedAt)
 	})
 	if err != nil {
@@ -192,11 +235,11 @@ func (g *GitHub) Pulls(ctx context.Context, old []*domain.Pull, meta *domain.Pul
 	// Оставляем возможность запросить приоритетную карточку отдельно.
 	loaded := 0
 	for _, p := range list {
-		if p.FilesOK && p.EventsOK {
+		if (p.FilesOK || len(p.Changes) >= 3000 && !p.MissingCommits) && p.EventsOK {
 			continue
 		}
 		if g.token == "" && loaded >= 15 {
-			return list, errors.New("Загружена часть PR. Для продолжения нажмите «Обновить PR»")
+			return list, ErrPartialPulls
 		}
 		loaded++
 		if err = g.details(ctx, p); err != nil {
@@ -213,8 +256,15 @@ func (g *GitHub) Pulls(ctx context.Context, old []*domain.Pull, meta *domain.Pul
 }
 
 type ghEvent struct {
+	ID                  int64
+	HTML_URL, Commit_ID string
+	Dismissed_review    struct {
+		Review_id int64
+		State     string
+	}
 	Event, State, SHA               string
 	Actor, User, Requested_reviewer ghUser
+	Requested_team                  struct{ Slug string }
 	Created_at, Submitted_at        time.Time
 }
 
@@ -232,6 +282,7 @@ func (g *GitHub) details(ctx context.Context, p *domain.Pull) error {
 			return err
 		}
 		p.Changes = files
+		p.IndexVersion = 0
 		p.FilesOK = len(files) < 3000
 	}
 	if !p.EventsOK {
@@ -239,6 +290,7 @@ func (g *GitHub) details(ctx context.Context, p *domain.Pull) error {
 		var shas []string
 		err := ghPages(ctx, g, fmt.Sprintf("/issues/%d/timeline", p.IID), func(e ghEvent) bool {
 			kind, at, u := e.Event, e.Created_at, e.Actor
+			previous := ""
 			switch kind {
 			case "reviewed":
 				at, u = e.Submitted_at, e.User
@@ -250,18 +302,39 @@ func (g *GitHub) details(ctx context.Context, p *domain.Pull) error {
 					kind = "approved"
 				case "CHANGES_REQUESTED":
 					kind = "changes"
+				case "DISMISSED":
+					kind = "dismissed"
 				case "COMMENTED":
 					kind = "review"
 				default:
 					return true
 				}
-			case "review_requested":
-				if e.Requested_reviewer.Login == "" {
-					return true
+			case "review_dismissed":
+				kind = "dismissed"
+				e.ID = e.Dismissed_review.Review_id
+				switch strings.ToUpper(e.Dismissed_review.State) {
+				case "APPROVED":
+					previous = "approved"
+				case "CHANGES_REQUESTED":
+					previous = "changes"
+				case "COMMENTED":
+					previous = "review"
 				}
+			case "review_requested":
 				kind = "assign"
+				if e.Requested_reviewer.Login == "" {
+					if e.Requested_team.Slug == "" {
+						return true
+					}
+					kind = "team-assign"
+					e.Requested_reviewer.Login = e.Requested_team.Slug
+				}
 			case "review_request_removed":
 				kind = "remove"
+				if e.Requested_team.Slug != "" {
+					kind = "team-remove"
+					e.Requested_reviewer.Login = e.Requested_team.Slug
+				}
 			case "ready_for_review":
 				kind = "ready"
 			case "committed":
@@ -271,16 +344,23 @@ func (g *GitHub) details(ctx context.Context, p *domain.Pull) error {
 				kind = "draft"
 			case "reopened":
 				kind = "reopen"
+			case "closed", "merged":
+				kind = e.Event
+			case "head_ref_force_pushed":
+				kind = "revision"
 			default:
 				return true
 			}
 			if !at.IsZero() {
-				events = append(events, domain.ReviewEvent{Kind: kind, Actor: strings.ToLower(u.Login), Target: strings.ToLower(e.Requested_reviewer.Login), At: at.UTC()})
+				events = append(events, domain.ReviewEvent{Kind: kind, Submitted: e.Event == "reviewed", PreviousResult: previous, URL: e.HTML_URL, Commit: e.Commit_ID, ReviewID: e.ID, Actor: strings.ToLower(u.Login), Target: strings.ToLower(e.Requested_reviewer.Login), At: at.UTC()})
 			}
 			return true
 		})
 		if err != nil {
 			return err
+		}
+		if !slices.Equal(p.CommitsSHA, shas) {
+			p.IndexVersion = 0
 		}
 		p.Events, p.CommitsSHA, p.EventsOK = events, shas, true
 		p.MissingCommits = false
@@ -301,7 +381,9 @@ func (g *GitHub) Assign(ctx context.Context, iid int, before, after []string) er
 		}
 		var got []string
 		for _, u := range r.Users {
-			got = append(got, strings.ToLower(u.Login))
+			if u.Type != "Bot" {
+				got = append(got, strings.ToLower(u.Login))
+			}
 		}
 		expected = slices.Clone(expected)
 		slices.Sort(expected)
@@ -314,6 +396,7 @@ func (g *GitHub) Assign(ctx context.Context, iid int, before, after []string) er
 	if err := verify(before); err != nil {
 		return err
 	}
+	requested := slices.Clone(before)
 	for _, method := range []string{"POST", "DELETE"} {
 		a, b := after, before
 		if method == "DELETE" {
@@ -326,8 +409,18 @@ func (g *GitHub) Assign(ctx context.Context, iid int, before, after []string) er
 			}
 		}
 		if len(diff) > 0 {
+			// A successful POST may ignore an ineligible reviewer. Keep the
+			// original reviewer until the new request is visible on GitHub.
+			if method == "DELETE" && len(requested) > len(before) {
+				if err := verify(requested); err != nil {
+					return err
+				}
+			}
 			if _, err := g.request(ctx, method, route, map[string][]string{"reviewers": diff}, nil); err != nil {
 				return err
+			}
+			if method == "POST" {
+				requested = append(requested, diff...)
 			}
 		}
 	}
@@ -359,11 +452,31 @@ func githubSummary(m ghPR, p *domain.Pull, meta *domain.PullCache) *domain.Pull 
 	if p == nil {
 		p = &domain.Pull{}
 	}
-	if !m.Updated.Equal(p.Updated) || p.State == "opened" && m.State == "closed" {
+	var reviewers []string
+	for _, u := range m.Reviewers {
+		if u.Type != "Bot" {
+			reviewers = append(reviewers, strings.ToLower(u.Login))
+		}
+	}
+	slices.Sort(reviewers)
+	var teams []string
+	for _, team := range m.Teams {
+		if team.Slug != "" {
+			teams = append(teams, team.Slug)
+		}
+	}
+	slices.Sort(teams)
+	filesChanged := m.Head.SHA != p.HeadSHA || m.Base.Ref != p.Target || m.Head.SHA == "" && !m.Updated.Equal(p.Updated)
+	if filesChanged {
 		p.FilesOK = false
+	}
+	if filesChanged || !slices.Equal(teams, p.RemoteTeams) || !slices.Equal(reviewers, p.Remote) || m.Draft != p.Draft || !m.Updated.Equal(p.Updated) || (p.State == "opened") != (m.State == "open") {
 		p.EventsOK = false
 		p.MissingCommits = true
 	}
+	p.BaseSHA = m.Base.SHA
+	p.Remote = reviewers
+	p.RemoteTeams = teams
 	state := "opened"
 	if m.Merged != nil {
 		state = "merged"
@@ -372,17 +485,11 @@ func githubSummary(m ghPR, p *domain.Pull, meta *domain.PullCache) *domain.Pull 
 	}
 	p.MergeRequest = domain.MergeRequest{IID: m.Number, Title: m.Title, State: state, AuthorLogin: strings.ToLower(m.User.Login), AuthorName: m.User.Login, CreatedAt: m.Created.UTC(), MergedAt: utc(m.Merged), ClosedAt: utc(m.Closed), Additions: -1, Deletions: -1}
 	p.Fetched = time.Now().UTC()
+	p.HeadSHA = m.Head.SHA
 	p.Source, p.Target, p.URL, p.Draft, p.Updated, p.Body = m.Head.Ref, m.Base.Ref, m.HTML, m.Draft, m.Updated.UTC(), m.Body
 	if m.User.Type == "Bot" {
 		meta.Blocked[p.AuthorLogin] = true
 	}
-	p.Remote = nil
-	for _, u := range m.Reviewers {
-		if u.Type != "Bot" {
-			p.Remote = append(p.Remote, strings.ToLower(u.Login))
-		}
-	}
-
 	return p
 }
 
@@ -405,4 +512,54 @@ func (g *GitHub) RefreshOne(ctx context.Context, iid int, meta *domain.PullCache
 		return nil, err
 	}
 	return p, nil
+}
+
+// Collaborators includes outside collaborators with read access.
+func (g *GitHub) Collaborators(ctx context.Context, m *domain.PullCache) error {
+	access := map[string]int64{}
+	err := ghPages(ctx, g, "/collaborators", func(u ghUser) bool {
+		if u.Type == "User" && human(u.Login, "") {
+			access[strings.ToLower(u.Login)] = u.ID
+		}
+		return true
+	})
+	if err == nil {
+		m.Access = access
+		m.AccessAt = time.Now().UTC()
+	}
+	return err
+}
+
+var githubLogin = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$`)
+
+func (g *GitHub) Account(ctx context.Context, login string) (int64, error) {
+	if !githubLogin.MatchString(login) {
+		return 0, errors.New("некорректный GitHub login")
+	}
+	api := *g
+	api.base = "https://api.github.com"
+	var u ghUser
+	_, err := api.request(ctx, "GET", "/users/"+login, nil, &u)
+	g.exhausted, g.retryAt = api.exhausted, api.retryAt
+	if err != nil {
+		return 0, err
+	}
+	if u.Type != "User" || !strings.EqualFold(u.Login, login) || u.ID <= 0 {
+		return 0, errors.New("не найден личный аккаунт GitHub")
+	}
+	return u.ID, nil
+}
+func (g *GitHub) CheckReviewer(ctx context.Context, login string, id int64) error {
+	var result struct {
+		Permission string
+		User       ghUser
+	}
+	_, err := g.request(ctx, "GET", "/collaborators/"+url.PathEscape(login)+"/permission", nil, &result)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(result.User.Login, login) || result.User.ID != id || id <= 0 || result.Permission == "" || result.Permission == "none" || result.User.Type != "User" {
+		return errors.New("не подтверждены права на репозиторий")
+	}
+	return nil
 }

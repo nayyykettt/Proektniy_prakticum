@@ -147,5 +147,5 @@ func (h *Handler) saveScoring(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/projects/%d?%s&view=team&msg=scoring#zerocracy", p.ID, filter.Query()), http.StatusSeeOther)
+	http.Redirect(w, r, filter.projectLinks(p.ID).Team+"&msg=scoring#zerocracy", http.StatusSeeOther)
 }

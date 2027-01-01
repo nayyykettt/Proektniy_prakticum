@@ -107,7 +107,7 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 		AuthorView: authorID != 0, AuthorID: authorID, Points: map[int64]int{}, AuthorNames: map[int64]string{},
 		WorkStart: h.App.Cfg.WorkdayStart, WorkEnd: h.App.Cfg.WorkdayEnd,
 	}
-	v.GraphURL = fmt.Sprintf("/projects/%d/graph?%s", p.ID, f.Query())
+
 	v.Project, v.Tab, v.Refresh = p, "overview", v.Running
 	switch {
 	case authorID != 0, draft != nil, r.URL.Query().Get("msg") == "scoring", r.URL.Query().Get("view") == "team":
@@ -115,9 +115,8 @@ func (h *Handler) analysisPage(w http.ResponseWriter, r *http.Request, authorID 
 	case r.URL.Query().Get("view") == "analytics":
 		v.Tab = "analytics"
 	}
-	v.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, f.Query())
-	v.BoardURL = fmt.Sprintf("/projects/%d/board?%s", p.ID, f.Query())
-	v.ReportsURL = fmt.Sprintf("/projects/%d/reports?%s", p.ID, f.Query())
+	v.Links = f.projectLinks(p.ID)
+
 	v.Shared = shared
 	status := h.configureDashboard(w, r, &v, draft)
 	if d.Snapshot.Summary.Commits == 0 {
@@ -145,7 +144,7 @@ func (h *Handler) configureDashboard(w http.ResponseWriter, r *http.Request, v *
 			}
 		} else {
 			status, v.Refresh = http.StatusBadRequest, false
-			v.CurrentURL = v.DashboardURL + "&view=team"
+			v.CurrentURL = v.Links.Team
 		}
 		v.Scoring.Action = fmt.Sprintf("/projects/%d/scoring?%s#scoring-policy", v.Project.ID, v.Filter.Query())
 	}
@@ -216,6 +215,7 @@ func (v *dashboardView) populateMetrics() {
 	d := v.Data
 	if v.Tab == "overview" {
 		v.KPIs = metricTiles(d, []string{"commits", "test_ratio"})
+		v.Heatmap = heatmap(d.Snapshot.Heatmap)
 		for _, rec := range d.Recommendations {
 			if rec.Severity == analysis.Critical || rec.Severity == analysis.Warning {
 				v.Risks = append(v.Risks, rec)

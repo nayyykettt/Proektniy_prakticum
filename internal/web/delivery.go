@@ -10,13 +10,21 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"teampulse/internal/app"
 	"teampulse/internal/domain"
 	"teampulse/internal/httpx"
 	"teampulse/internal/metrics"
+	"teampulse/internal/report"
 )
 
 type deliveryView struct {
-	AITools map[string]string
+	Filter     Filter
+	period     domain.Period
+	Teams      []domain.Team
+	Summary    *report.Data
+	AIReleases int
+	Stable     *float64
+	AITools    map[string]string
 	Base
 	domain.DeliveryData
 	Authors   []domain.Author
@@ -32,6 +40,11 @@ func (h *Handler) loadDelivery(w http.ResponseWriter, r *http.Request) (delivery
 	if !ok {
 		return deliveryView{}, false
 	}
+	filter, period, err := parseFilter(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return deliveryView{}, false
+	}
 	d, err := h.App.Store.LoadDelivery(r.Context(), p.ID)
 	if err != nil {
 		h.fail(w, r, err)
@@ -43,10 +56,12 @@ func (h *Handler) loadDelivery(w http.ResponseWriter, r *http.Request) (delivery
 		return deliveryView{}, false
 	}
 	v := deliveryView{
+		Filter: filter, period: period,
 		AITools: domain.AITools, Base: h.base(r, "Журнал поставки — "+p.Name), DeliveryData: d,
 		Names: map[int64]string{},
 	}
 	v.Project, v.Tab = p, "delivery"
+	v.Links = filter.projectLinks(p.ID)
 	byID := make(map[int64]domain.Author, len(authors))
 	for _, a := range authors {
 		v.Names[a.ID], byID[a.ID] = a.Name, a
@@ -79,6 +94,28 @@ func (h *Handler) loadDelivery(w http.ResponseWriter, r *http.Request) (delivery
 
 func (h *Handler) delivery(w http.ResponseWriter, r *http.Request) {
 	if v, ok := h.loadDelivery(w, r); ok {
+		var err error
+		v.Teams, err = h.App.Store.ListTeams(r.Context(), v.Project.ID)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		v.Summary, err = h.App.Analyze(r.Context(), v.Project.ID, v.period, app.Scope{TeamID: v.Filter.TeamID})
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		if agents := v.Summary.Agents; agents != nil {
+			for _, g := range agents.Groups {
+				if g.Period == "current" && (g.Mode == "agent" || g.Mode == "assisted") {
+					v.AIReleases += g.Total
+				}
+			}
+		}
+		if rate := v.Summary.Snapshot.Summary.Regression14Share; rate != nil {
+			stable := 100 - *rate
+			v.Stable = &stable
+		}
 		h.render(w, r, http.StatusOK, "delivery.html", v)
 	}
 }

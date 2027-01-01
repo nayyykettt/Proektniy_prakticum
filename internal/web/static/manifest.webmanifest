@@ -1,0 +1,18 @@
+{
+  "id": "/offline",
+  "name": "TeamPulse",
+  "short_name": "TeamPulse",
+  "lang": "ru",
+  "description": "Аналитика проектов, активности команды и ревью кода",
+  "start_url": "/offline",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#1daff7",
+  "background_color": "#ffffff",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icon-192-maskable.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+    {"src": "/static/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

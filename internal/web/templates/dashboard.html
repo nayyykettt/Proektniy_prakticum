@@ -1,16 +1,17 @@
-{{define "pageHead"}}<script defer src="{{asset "tables.js"}}"></script>{{end}}
+{{define "pageHead"}}<link rel="stylesheet" href="{{asset "dashboard.css"}}">{{if and (eq .Tab "team") (not .AuthorView)}}<link rel="stylesheet" href="{{asset "team-focus.css"}}">{{end}}<script defer src="{{asset "tables.js"}}"></script>{{end}}
 {{define "content"}}
 {{$p := .Project}}{{$d := .Data}}{{$s := .Data.Snapshot.Summary}}
 {{$action := printf "/projects/%d" $p.ID}}{{if .AuthorView}}{{$action = printf "/projects/%d/authors/%d" $p.ID .AuthorID}}{{end}}{{if .Shared}}{{$action = "/shared/contribution"}}{{end}}
 
+{{$emptyTeam := and (eq .Tab "team") (not .AuthorView) (not $d.Snapshot.Authors)}}
 {{$overview := eq .Tab "overview"}}
 {{$analytics := or .AuthorView (eq .Tab "analytics")}}
 {{if .AuthorView}}
-<section class="hero">
+<section class="hero dashboard-author-hero">
   <div class="hero-title">
     <div class="crumbs">
       {{if .Shared}}<span>{{$p.Name}}</span><i>/</i><span>Мой вклад · только просмотр</span>
-      {{else}}<a href="/projects/{{$p.ID}}?view=team&from={{.Filter.From}}&to={{.Filter.To}}">← {{$p.Name}}</a><i>/</i><span>Мой вклад</span>
+      {{else}}<a href="{{.Links.Team}}">← {{$p.Name}}</a><i>/</i><span>Мой вклад</span>
       {{end}}
     </div>
     <h1 class="display-xl">{{$d.Scope}}</h1>
@@ -30,8 +31,12 @@
 </section>
 
 {{else}}
-<div class="heading">
-  <h1>{{if $overview}}Обзор{{else if $analytics}}Аналитика{{else}}Команда{{end}}</h1>
+<div class="heading{{if $analytics}} dashboard-analytics-heading{{end}}">
+  <h1>{{if $overview}}Обзор проекта{{else if $analytics}}Аналитика{{else}}Команда{{end}}</h1>
+  {{if not $analytics}}<p class="context">{{$p.Name}}　/　{{date $d.Period.From}} — {{lastDay $d.Period.To}}</p>
+  <div class="quick">
+    <a href="{{$action}}?view={{.Tab}}&from={{.Filter.From}}&to={{.Filter.To}}" {{if not .Filter.TeamID}}aria-current="true"{{end}}>Вся команда</a>
+    {{range .Teams}}<a href="{{$action}}?view={{$.Tab}}&from={{$.Filter.From}}&to={{$.Filter.To}}&team={{.ID}}" {{if eq64 .ID $.Filter.TeamID}}aria-current="true"{{end}}>{{.Name}}</a>{{end}}{{end}}
   <details class="period">
     <summary class="btn btn-outline" title="Период и команда">{{if .Filter.TeamID}}{{range .Teams}}{{if eq64 .ID $.Filter.TeamID}}{{.Name}}{{end}}{{end}}{{else}}Вся команда{{end}} · {{date $d.Period.From}} — {{lastDay $d.Period.To}}</summary>
 {{end}}
@@ -39,7 +44,7 @@
   {{if not .AuthorView}}<input type="hidden" name="view" value="{{.Tab}}">{{end}}
   {{if .Shared}}<input type="hidden" name="token" value="{{.ShareToken}}">{{end}}
   <div class="seg" role="group" aria-label="Период">
-    {{range .Filter.Presets}}<a href="{{$action}}?days={{.}}{{if not $.AuthorView}}&view={{$.Tab}}{{end}}{{if $.Filter.TeamID}}&team={{$.Filter.TeamID}}{{end}}{{if $.Shared}}&token={{$.ShareToken}}{{end}}" {{if eq . $.Filter.Preset}}aria-current="true"{{end}}>{{.}} дн</a>{{end}}
+    {{range .Filter.Presets}}<a href="{{$action}}?days={{.}}{{if not $.AuthorView}}&view={{$.Tab}}{{end}}{{if $.Filter.TeamID}}&team={{$.Filter.TeamID}}{{end}}{{if $.Shared}}&token={{$.ShareToken}}{{end}}" {{if eq . $.Filter.Preset}}aria-current="true"{{end}}>{{if eq . 84}}12 недель{{else}}{{.}} дн{{end}}</a>{{end}}
   </div>
   <label class="inline">с <input type="date" name="from" value="{{.Filter.From}}"></label>
   <label class="inline">по <input type="date" name="to" value="{{.Filter.To}}"></label>
@@ -56,6 +61,8 @@
 
 {{if not .AuthorView}}
   </details>
+  {{if not $analytics}}<a href="{{.Links.Reports}}">Отчёты</a>
+  {{if not $overview}}<a href="#scoring-policy">Правила оценки</a>{{end}}</div>{{end}}
   {{if .Running}}<span class="status running">{{template "syncIcon"}}Синхронизация…</span>
   {{else}}
   <form method="post" action="/projects/{{$p.ID}}/sync">
@@ -65,9 +72,9 @@
   </form>
   {{end}}
 </div>
-{{with $p.SyncError}}<p class="sync-err" role="alert">{{.}} <a href="/projects/{{$p.ID}}/settings#source">Исправить настройки источника</a></p>{{end}}
+{{if and (not $emptyTeam) $p.SyncError}}<p class="sync-err" role="alert">{{$p.SyncError}} <a href="/projects/{{$p.ID}}/settings#source">Исправить настройки источника</a></p>{{end}}
 {{end}}
-{{if and (not $d.Snapshot.HasActivity) (not .Running)}}
+{{if and (not $emptyTeam) (not $d.Snapshot.HasActivity) (not .Running)}}
 <section class="empty" role="status">
   {{if eq $p.SyncStatus "never"}}<p class="empty-title">Данные ещё не загружены</p><p class="muted">Запустите первую синхронизацию.</p>
   {{else}}<p class="empty-title">За выбранный период коммитов нет</p>
@@ -77,9 +84,18 @@
 </section>
 {{end}}
 
+{{if and (not .AuthorView) (eq .Tab "team")}}
+<section class="metrics dashboard-team-metrics">
+  <h2>Показатели за период</h2>
+  <div><strong>{{len $d.Snapshot.Authors}}</strong>Разработчиков в команде</div>
+  <div><strong>{{$s.Commits}}</strong>Коммитов за период</div>
+  <div><strong>{{$s.ReviewsGiven}}</strong>Проведено ревью</div>
+  <div><strong>{{$s.OpenIssues}}</strong>Открытых задач Т1 Код на конец периода</div>
+</section>
+{{end}}
 {{if and (not .AuthorView) (or $overview $analytics)}}
-<section class="metrics" aria-label="Ключевые показатели">
-  <a class="metricbox" href="{{.DashboardURL}}&view=analytics#quality-score">Индекс качества
+<section class="metrics dashboard-metrics {{if $overview}}dashboard-overview-metrics{{else}}dashboard-analytics-metrics{{end}}" aria-label="Ключевые показатели">
+  <a class="metricbox" href="{{.Links.Analytics}}#quality-score">Индекс качества
     <strong>{{with .Quality}}{{.Points}} <small>из {{.Maximum}}</small>{{else}}—{{end}}</strong>
   </a>
   {{range .KPIs}}
@@ -89,9 +105,10 @@
 </section>
 {{end}}
 {{if $overview}}
-<div class="twopanel">
+<div class="dashboard-overview-layout">
+<div class="twopanel dashboard-overview-panel">
   <section>
-    <div class="subheading"><h2>{{if eq (len .Risks) 3}}Три главных риска{{else}}Риски команды{{end}}</h2><a href="{{.DashboardURL}}&view=analytics">Вся аналитика →</a></div>
+    <div class="subheading"><h2>{{if eq (len .Risks) 3}}Три главных риска{{else}}Риски команды{{end}}</h2><a href="{{.Links.Analytics}}">Вся аналитика →</a></div>
     <div class="riskpanel">
       {{range $i, $r := .Risks}}
       <div class="riskrow"><span>{{idx2 $i}}</span><div><b>{{$r.Title}}</b><p>{{$r.Advice}}</p></div></div>
@@ -100,9 +117,35 @@
   </section>
   <section class="weekly">
     <div class="subheading"><h2>Коммиты по неделям</h2></div>
-    <div class="trendpanel"><div class="chart-box"><canvas id="chart-activity" role="img" aria-label="Коммиты по неделям"></canvas></div></div>
+    <div class="trendpanel"><div class="chart-box"><canvas data-line id="chart-activity" role="img" aria-label="Коммиты по неделям"></canvas></div></div>
   </section>
 </div>
+<details class="dashboard-secondary">
+  <summary>Дополнительные показатели поставки</summary>
+  {{template "dashboardDeliverySummary" .}}
+</details>
+<section class="row-2 insights">
+  <div class="panel">
+    <div class="panel-title"><h2>Активность команды</h2><a href="{{.Links.Team}}">К команде →</a></div>
+    {{template "heatmap" .}}
+  </div>
+  <div class="panel">
+    <div class="panel-title"><h2>Индекс качества</h2><a href="{{.Links.Analytics}}#quality-score">Подробнее →</a></div>
+    {{with .Quality}}
+    <div class="score-line"><div class="score-ring" data-score="{{.Points}}"><strong>{{.Points}}</strong>из {{.Maximum}}</div>
+    {{if .Comparable $d.PreviousQuality}}{{with $d.PreviousQuality}}<div><strong>{{signed (difference $.Quality.Points .Points)}}</strong> к прошлому периоду<br>Было {{.Points}} из {{.Maximum}}</div>{{end}}{{else}}<span>Нет сопоставимой оценки<br>за прошлый период</span>{{end}}</div>
+    {{range .Factors}}<div class="factor">{{.Title}} <b>{{printf "%.1f" .Value}} %</b></div>{{end}}
+    {{else}}<p class="note">За этот период недостаточно данных для оценки.</p>{{end}}
+  </div>
+</section>
+</div>
+<section class="directions"><div>
+  <h2>Разделы проекта</h2><p>Перейдите к участникам, задачам или метрикам разработки.</p>
+  <nav><a href="/">Проекты</a><a href="{{.Links.Analytics}}">Аналитика</a>
+  <a href="{{.Links.Team}}">Команда</a><a href="{{.Links.Graph}}">Граф PR</a>
+  <a href="{{.Links.Board}}">Доска задач</a><a href="{{.Links.Reports}}">Отчёты</a>
+  <a href="{{$.Links.Delivery}}">Журнал поставки</a><a href="{{.Links.Analytics}}#agents">Разработка с ИИ</a></nav>
+</div></section>
 {{end}}
 {{if $analytics}}
 {{if .AuthorView}}
@@ -117,6 +160,8 @@
 </section>
 
 {{else}}
+<div class="dashboard-analytics-layout">
+<div class="dashboard-quality-group">
 <section id="quality-score">
     <h2 class="display-xs" id="quality-title">Индекс качества · практики и выпуски</h2>
     {{with .Quality}}
@@ -135,7 +180,7 @@
 {{with $d.QualityProfile}}
 <section class="block" id="quality">
   <div class="block-head"><h2 class="display-s">Качество разработки</h2>
-    <a class="btn btn-outline" href="/projects/{{$p.ID}}/delivery">Журнал поставки</a>
+    <a class="btn btn-outline" href="{{$.Links.Delivery}}">Журнал поставки</a>
   </div>
   {{if eq $p.SyncStatus "partial"}}<p class="note">Синхронизация неполная. Проверьте полноту истории перед сравнением.</p>{{end}}
   <div class="table-wrap">
@@ -151,6 +196,7 @@
   {{with $d.Snapshot.Delivery.OldestUnansweredRef}}<p class="note wrap-any">Дольше всего без ответа · <a href="/projects/{{$p.ID}}/delivery?review={{.}}">{{.}}</a></p>{{end}}
 </section>
 {{end}}
+{{if not .AuthorView}}</div><div class="dashboard-delivery-group">{{end}}
 
 {{with $d.Agents}}
 <section class="block {{if not .Groups}}compactline{{end}}" id="agents">
@@ -168,14 +214,16 @@
     <ul>{{range .}}<li><a class="wrap-any" href="/projects/{{$p.ID}}/delivery?change={{.Ref}}#releases">{{.Ref}}</a> — {{.Reason}}</li>{{end}}</ul>
   </details>{{end}}
 </section>
-{{end}}
+{{else}}{{if not .AuthorView}}
+<section class="block compactline" id="agents"><h2>Разработка с ИИ</h2><p>Укажите режим разработки при регистрации выпуска.</p><a href="/projects/{{$p.ID}}/delivery#releases">Журнал поставки →</a></section>
+{{end}}{{end}}
 
 {{$coverage := $d.Snapshot.Delivery}}
 {{with .DeliveryMetrics}}
 <section class="block" id="delivery">
   <div class="block-head">
     <h2 class="display-s">Метрики поставки</h2>
-    <a class="btn btn-outline" href="/projects/{{$p.ID}}/delivery">Журнал поставки</a>
+    <a class="btn btn-outline" href="{{$.Links.Delivery}}">Журнал поставки</a>
   </div>
   <details {{if or $coverage.AcceptedCount $coverage.ReviewsReady $coverage.MatureChanges $coverage.PendingChanges}}open{{end}}>
     <summary>Показатели поставки за период</summary>
@@ -195,6 +243,7 @@
     Изменений с полным окном наблюдения: {{$coverage.MatureChanges}}, из них с регрессией или откатом: {{$coverage.Regressions}}.
     Окно ещё открыто у {{$coverage.PendingChanges}} изменений.
   </p>
+  {{template "dashboardDeliverySummary" $}}
   <details>
     <summary>Принятые задачи по неделям, типам и размерам</summary>
     <p class="note">В обоих периодах используется текущий состав среза ({{len $d.DeliveryRoster}}): {{range $i, $name := $d.DeliveryRoster}}{{if $i}}, {{end}}{{$name}}{{else}}участники не указаны{{end}}.</p>
@@ -219,9 +268,10 @@
   </details>
 </section>
 {{end}}
+{{if not .AuthorView}}</div>{{end}}
 
 {{with $d.Recommendations}}
-<section class="split">
+<section class="split dashboard-recommendations">
   <div class="split-side">
     <h2 class="display-s">Выводы и&nbsp;рекомендации</h2>
     <p class="note">Выводы учитывают значения метрик и изменения к прошлому периоду.</p>
@@ -238,7 +288,7 @@
 </section>
 {{end}}
 
-<section class="row-2 {{if not $d.Snapshot.HasProviderData}}row-1{{end}}">
+<section class="row-2 dashboard-charts {{if not $d.Snapshot.HasProviderData}}row-1{{end}}">
   <figure class="panel">
     <figcaption class="panel-cap">
       <h2 class="display-xs">Коммиты по неделям</h2>
@@ -260,7 +310,7 @@
 {{end}}
 {{if eq .Tab "team"}}
 {{if not .AuthorView}}
-<section class="block">
+<section class="block dashboard-team-contributors">
   <div class="block-head">
     <h2 class="display-s">Вклад разработчиков</h2>
     <label class="check"><input type="checkbox" name="allColumns"> Все показатели</label>
@@ -278,7 +328,16 @@
       <td class="n">{{num .MedianCommitSize}}</td><td class="n">{{pct .TestRatio}}</td><td class="n">{{pct .MessageQuality}}</td>
       <td class="n">{{.MRMerged}}</td><td class="n">{{hours .MRLeadTimeMedianH}}</td><td class="n">{{.ReviewsGiven}}</td>
       <td class="n">{{.IssuesClosed}}</td><td class="n">{{.FilesOwned}}</td></tr>
-    {{else}}<tr><td colspan="12" class="faint">Нет активности за период.</td></tr>{{end}}
+    {{else}}
+    <tr><td colspan="12" class="team-status faint">
+      {{if $p.SyncError}}
+      <p class="sync-err" role="alert">{{$p.SyncError}} <a href="/projects/{{$p.ID}}/settings#source">Исправить настройки источника</a></p>
+      {{else if .Running}}Синхронизация…
+      {{else if eq $p.SyncStatus "never"}}Данные ещё не загружены. Запустите первую синхронизацию.
+      {{else}}Нет активности за период.{{end}}
+      {{if and .LastCommitAt (not .Running)}}<a href="{{.DataURL}}">Показать период с данными</a>{{end}}
+    </td></tr>
+    {{end}}
     </tbody>
   </table>
   </div>
@@ -290,19 +349,7 @@
   <div class="panel">
     <h2 class="display-xs">Когда идёт работа</h2>
     <p class="note">Коммиты по дням недели и часам (местное время автора). Всё, что вне рамки рабочего дня, — сигнал переработок.</p>
-    <div class="heat" role="img" aria-label="Тепловая карта коммитов по дням недели и часам">
-      <div class="heat-days">{{range .Heatmap}}<span>{{.Day}}</span>{{end}}</div>
-      <div class="heat-body">
-        <div class="heat-grid">{{range .Heatmap}}{{range .Cells}}<span class="h{{.Level}}" title="{{.Title}}"></span>{{end}}{{end}}</div>
-        <div class="heat-overlay" aria-hidden="true"><span class="heat-frame ws-{{.WorkStart}} we-{{.WorkEnd}}"></span></div>
-      </div>
-      <span class="heat-gap"></span>
-      <div class="heat-hours mono"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
-    </div>
-    <div class="heat-foot">
-      <div class="heat-legend">меньше <span class="h0"></span><span class="h1"></span><span class="h2"></span><span class="h3"></span><span class="h4"></span><span class="h5"></span> больше</div>
-      <div class="heat-stats"><span>Вне рабочего времени <b class="mono">{{pct $s.OffHoursShare}}</b></span><span>В выходные <b class="mono">{{pct $s.WeekendShare}}</b></span></div>
-    </div>
+    {{template "heatmap" .}}
   </div>
   {{if not .AuthorView}}
   <div class="panel">
@@ -418,7 +465,7 @@
 {{end}}
 {{if $analytics}}
 {{with $d.Snapshot.Hotspots}}{{$top := (index . 0).Changes}}
-<section class="split">
+<section class="split dashboard-hotspots">
   <div class="split-side">
     <h2 class="display-s">Горячие точки кода</h2>
     <p class="note">Файлы, которые меняются чаще всего. Много изменений от многих авторов — кандидат на рефакторинг.</p>
@@ -434,7 +481,7 @@
 </section>
 {{end}}
 
-<section class="block">
+<section class="block dashboard-all-metrics">
   <div class="block-head">
     <h2 class="display-s">Все метрики и как они считаются</h2>
     <label class="check"><input type="checkbox" name="withValues" checked> Только с данными</label>
@@ -448,10 +495,36 @@
   </table>
   </div>
 </section>
+{{if not .AuthorView}}</div>{{end}}
 {{end}}
 {{if or $overview $analytics}}
 <script type="application/json" id="chart-data">{{.Charts}}</script>
 <script src="{{asset "chart.umd.min.js"}}"></script>
 <script src="{{asset "app.js"}}"></script>
 {{end}}
+{{end}}
+
+{{define "heatmap"}}{{$s := .Data.Snapshot.Summary}}
+    <div class="heat" role="img" aria-label="Тепловая карта коммитов по дням недели и часам">
+      <div class="heat-days">{{range .Heatmap}}<span>{{.Day}}</span>{{end}}</div>
+      <div class="heat-body">
+        <div class="heat-grid">{{range .Heatmap}}{{range .Cells}}<span class="h{{.Level}}" title="{{.Title}}"></span>{{end}}{{end}}</div>
+        <div class="heat-overlay" aria-hidden="true"><span class="heat-frame ws-{{.WorkStart}} we-{{.WorkEnd}}"></span></div>
+      </div>
+      <span class="heat-gap"></span>
+      <div class="heat-hours mono"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
+    </div>
+    <div class="heat-foot">
+      <div class="heat-legend">меньше <span class="h0"></span><span class="h1"></span><span class="h2"></span><span class="h3"></span><span class="h4"></span><span class="h5"></span> больше</div>
+      <div class="heat-stats"><span>Вне рабочего времени <b class="mono">{{pct $s.OffHoursShare}}</b></span><span>В выходные <b class="mono">{{pct $s.WeekendShare}}</b></span></div>
+    </div>
+{{end}}
+
+
+{{define "dashboardDeliverySummary"}}{{$s := .Data.Snapshot.Summary}}{{$d := .Data.Snapshot.Delivery}}
+<dl class="dashboard-delivery-summary">
+  <div><dt>Среднее время до слияния</dt><dd>{{hours $s.MRLeadTimeMeanH}}</dd></div>
+  <div><dt>Выпусков за период</dt><dd>{{sum $d.MatureChanges $d.PendingChanges}}</dd></div>
+  <div><dt>Открытых PR на конец периода</dt><dd>{{$s.OpenPR}}</dd></div>
+</dl>
 {{end}}

@@ -13,6 +13,7 @@ type Board struct {
 }
 
 type BoardColumn struct {
+	Label string      `json:"label,omitempty"`
 	ID    int64       `json:"id"`
 	Title string      `json:"title"`
 	Cards []BoardCard `json:"cards"`

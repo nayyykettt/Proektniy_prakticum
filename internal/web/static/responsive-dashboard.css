@@ -1,0 +1,208 @@
+/* Dashboard variants: keep the existing layout at ordinary widths, rearrange
+   live sections (not copies) on foldables and widescreens. */
+.dashboard-overview-layout,
+.dashboard-analytics-layout,
+.dashboard-quality-group,
+.dashboard-delivery-group { display: contents; }
+
+@media screen and (max-width: 460px), screen and (min-width: 600px) and (max-width: 1000px) and (max-height: 800px), screen and (min-width: 1800px) {
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) {
+    min-width: 0;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) :is(.panel, .block, .split, .heading, .filterbar, .table-wrap, .kpi, .owner) { min-width: 0; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) :is(.panel, .split, .block, .score, .metricbox, .kpi, .heading, .table-wrap) { overflow-wrap: anywhere; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) :is(.chart-box, .chart-box canvas) { min-width: 0; max-width: 100%; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .table-wrap { max-width: 100%; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .block-head .btn { text-align: center; height: auto; min-height: 44px; white-space: normal; padding-block: 8px; max-width: 100%; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .score-name { min-width: 0; }
+}
+
+/* Compact 7 x 24 day/hour raster, retaining the real heatmap and work-hours
+   overlay. Do not create a transposed rectangle or inflate its cells. */
+@media screen and (max-width: 460px), screen and (min-width: 600px) and (max-width: 1000px) and (max-height: 800px) {
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat {
+    grid-template-columns: 20px minmax(0, 1fr);
+    grid-template-areas: none;
+    gap: 4px 6px;
+    width: 100%;
+    max-width: 640px;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-days {
+    grid-area: auto; grid-column: 1; grid-row: 1;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(7, minmax(0, 1fr));
+    gap: 2px; justify-items: start; font-size: 11px;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-body { grid-area: auto; grid-column: 2; grid-row: 1; min-width: 0; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-grid {
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    grid-template-rows: repeat(7, auto); grid-auto-flow: row; gap: 2px;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-grid span { aspect-ratio: 1; border-radius: 2px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-overlay {
+    grid-template-columns: repeat(24, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 2px;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-frame {
+    grid-column: var(--ws, 1) / var(--we, 25); grid-row: 1 / -1;
+    margin: -2px -1px; border-width: 1px; border-radius: 3px;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-gap { display: block; grid-column: 1; grid-row: 2; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-hours {
+    grid-area: auto; grid-column: 2; grid-row: 2; flex-direction: row; font-size: 11px;
+  }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-foot { gap: 8px 12px; font-size: 13px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-stats { gap: 4px 12px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-legend span { width: 12px; height: 12px; border-radius: 2px; }
+  main.page .dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page .dashboard-metrics > .metricbox { font-size: 13px; padding: 12px 14px; }
+  main.page .dashboard-metrics > .metricbox strong { overflow-wrap: anywhere; }
+  main.page .dashboard-team-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page .dashboard-author-hero .hero-title,
+  main.page .dashboard-author-hero .hero-side { min-width: 0; }
+  main.page:has(> .dashboard-author-hero) .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page:has(> .dashboard-author-hero) .kpi { min-width: 0; }
+}
+@media screen and (max-width: 460px) {
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) :is(.panel, .trendpanel) { padding: 12px; gap: 12px; }
+  main.page:has(.dashboard-analytics-metrics) .dashboard-charts .panel .chart-box { height: 220px; }
+  main.page .dashboard-overview-panel .weekly .chart-box { height: 210px; }
+  main.page:has(> .dashboard-author-hero) .kpi { padding: 12px; min-height: 124px; }
+  main.page:has(> .dashboard-author-hero) .kpi .num-xl { font-size: 30px; }
+  main.page:has(> .dashboard-author-hero) .kpi-unit { font-size: 18px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .filterbar { gap: 10px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .filterbar .inline { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .filterbar input[type=date] { min-width: 0; max-width: 100%; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .filterbar select { min-width: 0; max-width: 100%; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .score { gap: 6px 12px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .score-pts { font-size: 30px; }
+}
+@media screen and (min-width: 600px) and (max-width: 1000px) and (max-height: 800px) {
+  main.page .dashboard-overview-panel,
+  main.page .dashboard-overview-layout > .insights,
+  main.page .dashboard-charts:not(.row-1),
+  main.page:has(> .dashboard-team-metrics) .row-heat { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  main.page .dashboard-overview-panel .subheading { margin: 18px 0 12px; gap: 8px; }
+  main.page .dashboard-overview-panel .subheading h2 { font-size: 22px; }
+  main.page .dashboard-overview-panel :is(.riskpanel, .trendpanel) { padding: 12px; border-radius: 16px; }
+  main.page .dashboard-overview-panel .riskrow { gap: 8px; align-items: start; }
+  main.page .dashboard-overview-panel .riskrow span { font-size: 17px; }
+  main.page .dashboard-overview-panel .riskrow b { font-size: 15px; }
+  main.page .dashboard-overview-panel .riskrow p { font-size: 13px; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .panel { padding: 16px; gap: 12px; border-radius: 16px; }
+  main.page .dashboard-overview-panel .weekly .chart-box { height: 220px; }
+  main.page:has(.dashboard-analytics-metrics) .dashboard-charts .panel .chart-box { height: 240px; }
+  main.page .dashboard-delivery-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page .dashboard-team-contributors .contributors.cards tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  main.page .dashboard-team-contributors .contributors.cards tbody tr { margin: 0; padding: 12px; }
+  main.page .dashboard-team-contributors .contributors.cards tbody tr:has(.team-status) { grid-column: 1/-1; grid-template-columns: minmax(0, 1fr); }
+  main.page:has(> .dashboard-author-hero) .kpis { gap: 12px; padding-bottom: 24px; }
+  main.page:has(> .dashboard-author-hero) .kpi { min-height: 132px; padding: 16px; border-radius: 16px; }
+  main.page:has(> .dashboard-author-hero) .kpi .num-xl { font-size: 36px; }
+}
+@media screen and (min-width: 760px) and (max-width: 1000px) and (max-height: 800px) {
+  main.page .dashboard-metrics,
+  main.page .dashboard-team-metrics,
+  main.page:has(> .dashboard-author-hero) .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  main.page .dashboard-metrics > .metricbox { padding: 16px; font-size: 14px; }
+}
+@media screen and (min-width: 1800px) {
+  /* The shell expands .wrap at this breakpoint; the historic 1280px
+     dashboard cap must not override it. */
+  main.page:has(> .dashboard-metrics) { max-width: none; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat,
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .heat-foot { width: 100%; max-width: 640px; }
+  main.page .dashboard-overview-panel .weekly .chart-box { height: clamp(240px, 28vh, 340px); }
+  main.page:has(> .dashboard-metrics) .dashboard-charts .panel .chart-box,
+  main.page:has(> .dashboard-author-hero) .dashboard-charts .panel .chart-box { height: clamp(260px, 32vh, 420px); }
+  main.page .dashboard-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  main.page .dashboard-team-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  main.page .dashboard-overview-panel .riskrow p { max-width: 88ch; }
+  main.page:has(> :is(.dashboard-metrics, .dashboard-team-metrics, .dashboard-author-hero)) .split-side p { max-width: 65ch; }
+}
+@media screen and (min-width: 2560px) {
+  main.page .dashboard-analytics-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 34fr) minmax(0, 38fr) minmax(0, 28fr);
+    grid-template-areas: "quality delivery all" "recs recs recs" "charts charts charts" "hotspots hotspots hotspots";
+    gap: 24px;
+    align-items: start;
+    margin-top: 24px;
+  }
+  main.page .dashboard-quality-group { grid-area: quality; }
+  main.page .dashboard-delivery-group { grid-area: delivery; }
+  main.page .dashboard-analytics-layout :is(.dashboard-quality-group, .dashboard-delivery-group) {
+    min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 16px;
+  }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics { grid-area: all; }
+  main.page .dashboard-analytics-layout .dashboard-recommendations { grid-area: recs; }
+  main.page .dashboard-analytics-layout .dashboard-charts { grid-area: charts; padding-top: 0; border-top: 0; }
+  main.page .dashboard-analytics-layout .dashboard-hotspots { grid-area: hotspots; }
+  main.page .dashboard-analytics-layout :is(#quality-score, #quality, #agents, #delivery, .dashboard-all-metrics) {
+    min-width: 0; margin: 0; padding: 24px; border: 0; border-radius: 24px; background: var(--bg);
+  }
+  main.page .dashboard-analytics-layout #agents.compactline { flex-wrap: wrap; }
+  main.page .dashboard-analytics-layout :is(#quality, #delivery, .dashboard-all-metrics) .display-s { font-size: 28px; }
+  main.page .dashboard-analytics-layout :is(#quality, #delivery, #agents, .dashboard-all-metrics) .table-wrap {
+    max-height: min(58vh, 760px);
+    overflow: auto;
+  }
+  main.page .dashboard-analytics-layout :is(#quality, #delivery, #agents, .dashboard-all-metrics) .t { font-size: 14px; }
+  main.page .dashboard-analytics-layout :is(#quality, #delivery, #agents, .dashboard-all-metrics) :is(.t th, .t td) {
+    padding: 10px 8px; white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none;
+  }
+  /* The three wide analytics columns retain Figma's 34/38/28 balance.
+     Give the table columns enough space for whole words and numeric units;
+     smaller ultrawide panels scroll locally rather than breaking labels. */
+  main.page .dashboard-analytics-layout .t td.n { white-space: nowrap; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t { min-width: 820px; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t th:nth-child(1) { min-width: 96px; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t th:nth-child(2) { min-width: 156px; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t th:nth-child(3) { min-width: 96px; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t th:nth-child(4) { min-width: 110px; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t th:nth-child(5) { min-width: 96px; }
+  main.page .dashboard-analytics-layout .dashboard-all-metrics .t th:nth-child(6) { min-width: 240px; }
+  main.page .dashboard-analytics-layout :is(#quality > .table-wrap, #delivery > details > .table-wrap) > .t { min-width: 640px; }
+  main.page .dashboard-analytics-layout :is(#quality > .table-wrap, #delivery > details > .table-wrap) > .t th:nth-child(1) { min-width: 165px; }
+  main.page .dashboard-analytics-layout :is(#quality > .table-wrap, #delivery > details > .table-wrap) > .t th:nth-child(2) { min-width: 100px; }
+  main.page .dashboard-analytics-layout :is(#quality > .table-wrap, #delivery > details > .table-wrap) > .t th:nth-child(3) { min-width: 112px; }
+  main.page .dashboard-analytics-layout :is(#quality > .table-wrap, #delivery > details > .table-wrap) > .t th:nth-child(4) { min-width: 245px; }
+  main.page .dashboard-analytics-layout #agents .t { min-width: 1120px; }
+  main.page .dashboard-analytics-layout #agents .t th:first-child { min-width: 180px; }
+  main.page .dashboard-analytics-layout #agents .t th:not(:first-child) { min-width: 96px; }
+  main.page .dashboard-analytics-layout :is(#quality, #delivery, #agents, .dashboard-all-metrics) .t thead th {
+    position: sticky; top: 0; z-index: 1; background: var(--bg); vertical-align: bottom;
+  }
+  main.page .dashboard-analytics-layout #delivery .row-2 { grid-template-columns: minmax(0, 1fr); }
+  main.page .dashboard-analytics-layout .dashboard-delivery-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page .dashboard-team-contributors .table-wrap { max-height: 58vh; overflow: auto; }
+  main.page .dashboard-team-contributors .t th { position: sticky; top: 0; z-index: 1; background: var(--canvas); }
+  main.page:has(> .dashboard-team-metrics) .row-heat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main.page:has(> .dashboard-author-hero) .kpis { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; }
+  main.page:has(> .dashboard-author-hero) .kpi { min-height: 152px; padding: 20px; }
+  main.page:has(> .dashboard-author-hero) .kpi .num-xl { font-size: 44px; }
+}
+@media screen and (min-width: 3440px) {
+  main.page .dashboard-overview-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 32fr) minmax(0, 18fr) minmax(0, 25fr) minmax(0, 25fr);
+    gap: 24px; align-items: stretch; margin-top: 28px;
+  }
+  main.page .dashboard-overview-layout > :is(.dashboard-overview-panel, .insights) { display: contents; }
+  main.page .dashboard-overview-layout .dashboard-overview-panel > section.weekly { grid-column: 1; grid-row: 1; }
+  main.page .dashboard-overview-layout .dashboard-overview-panel > section:not(.weekly) { grid-column: 2; grid-row: 1; }
+  main.page .dashboard-overview-layout .insights > .panel:first-child { grid-column: 3; grid-row: 1; }
+  main.page .dashboard-overview-layout .insights > .panel:last-child { grid-column: 4; grid-row: 1; }
+  main.page .dashboard-overview-layout > .dashboard-secondary { grid-column: 1/-1; grid-row: 2; margin-top: 0; }
+  main.page .dashboard-overview-layout :is(.dashboard-overview-panel > section, .insights > .panel) {
+    display: flex; flex-direction: column; min-width: 0; align-items: stretch;
+    padding: 24px; gap: 16px; border: 0; border-radius: 24px; background: var(--bg);
+  }
+  main.page .dashboard-overview-layout .dashboard-overview-panel .subheading { margin: 0; flex-wrap: wrap; gap: 8px; }
+  main.page .dashboard-overview-layout .dashboard-overview-panel .subheading h2,
+  main.page .dashboard-overview-layout .panel-title h2 { font-size: 22px; line-height: 1.2; }
+  main.page .dashboard-overview-layout .dashboard-overview-panel :is(.riskpanel, .trendpanel) { padding: 0; background: none; }
+  main.page .dashboard-overview-layout .dashboard-overview-panel .weekly .chart-box { height: clamp(240px, 30vh, 360px); }
+  main.page .dashboard-overview-layout .dashboard-overview-panel .riskrow { align-items: start; }
+}
+@media screen and (min-width: 4800px) {
+  main.page .dashboard-overview-layout :is(.dashboard-overview-panel > section, .insights > .panel) { padding: 32px; }
+}

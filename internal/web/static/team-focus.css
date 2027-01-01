@@ -1,0 +1,35 @@
+/* In the compact card view, the table heading stays silent until a sort button
+   receives focus. Expose the real controls (not clones) for keyboard users. */
+@media (max-width: 1080px) {
+  .contributors.cards thead:focus-within {
+    position: static;
+    display: block;
+    width: 100%;
+    height: auto;
+    clip-path: none;
+    overflow: visible;
+    margin-bottom: 10px;
+  }
+  .contributors.cards thead:focus-within tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 4px;
+  }
+  .contributors.cards thead:focus-within th { padding: 0; }
+  .contributors.cards thead:focus-within button {
+    display: inline-block;
+    padding: 4px 6px;
+    border-radius: 4px;
+  }
+  .contributors.cards thead button:focus-visible {
+    outline: 2px solid var(--accent-deep);
+    outline-offset: 1px;
+    color: var(--ink);
+    background: var(--surface);
+  }
+}
+
+.contributors .team-status { overflow-wrap: anywhere; }
+.contributors .team-status .sync-err { max-width: none; }

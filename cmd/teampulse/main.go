@@ -101,6 +101,7 @@ func serve(ctx context.Context, a *app.App) error {
 		MaxHeaderBytes: 64 << 10,
 		WriteTimeout:   2 * time.Minute, IdleTimeout: 2 * time.Minute,
 	}
+	a.StartReviews(ctx)
 	go scheduler.Run(ctx, a, time.Minute)
 
 	errCh := make(chan error, 1)

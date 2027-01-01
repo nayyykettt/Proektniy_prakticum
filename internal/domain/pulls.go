@@ -4,13 +4,18 @@ import "time"
 
 // Pull хранит снимок провайдера и факты графа на дату открытия.
 type Pull struct {
-	Fetched time.Time
+	IndexVersion int
+	// Directory coverage is separate from the file graph used by the legacy PR report.
+	DirectoryHistory map[string]DirectoryExperience
+	Stack            map[string]map[string]int
+	HeadSHA, BaseSHA string
+	Fetched          time.Time
 	MergeRequest
 	URL, Body, Source, Target string
 	Updated                   time.Time
 	MissingCommits            bool
 	Draft, FilesOK, EventsOK  bool
-	Remote                    []string
+	Remote, RemoteTeams       []string
 	Events                    []ReviewEvent
 	Changes                   []PullFile
 	CommitsSHA                []string
@@ -29,8 +34,17 @@ type FileHistory struct {
 }
 
 type ReviewEvent struct {
+	Submitted           bool
+	PreviousResult      string
 	Kind, Actor, Target string
+	URL, Commit         string
+	ReviewID            int64
 	At                  time.Time
+}
+
+type DirectoryExperience struct {
+	Modules, Files int
+	Last           time.Time
 }
 
 type Experience struct {
@@ -39,6 +53,7 @@ type Experience struct {
 }
 
 type Assignment struct {
+	Operation     string `json:",omitempty"`
 	IID           int
 	Actor         string
 	At            time.Time
@@ -57,9 +72,15 @@ func DefaultReviewConfig() ReviewConfig {
 }
 
 type PullCache struct {
-	Updated  time.Time
-	Warning  string
-	Accounts map[string]string // подтверждённые связи email с логином
-	Blocked  map[string]bool
-	GitHub   bool
+	IndexedSHA           string
+	Updated              time.Time
+	Warning              string
+	Accounts             map[string]string // подтверждённые связи email с логином
+	Blocked              map[string]bool
+	GitHub               bool
+	Access               map[string]int64
+	AccessAt             time.Time
+	LastAttempt, RetryAt time.Time
+	Authenticated        bool
+	AccessError          string
 }

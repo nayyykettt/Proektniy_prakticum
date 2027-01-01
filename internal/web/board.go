@@ -56,9 +56,8 @@ func (h *Handler) loadBoard(w http.ResponseWriter, r *http.Request) (boardView, 
 	}
 	base := h.base(r, "Доска — "+p.Name)
 	base.Project, base.Tab = p, "board"
-	base.DashboardURL = fmt.Sprintf("/projects/%d?%s", p.ID, filter.Query())
-	base.BoardURL = fmt.Sprintf("/projects/%d/board?%s", p.ID, filter.Query())
-	base.ReportsURL = fmt.Sprintf("/projects/%d/reports?%s", p.ID, filter.Query())
+	base.Links = filter.projectLinks(p.ID)
+
 	v := boardView{Base: base, Board: b, AuthorNames: map[int64]string{}, Awards: map[int64]*domain.BoardAward{}, MaxPoints: maxBoardCardPoints}
 	for _, a := range authors {
 		v.AuthorNames[a.ID] = a.Name
@@ -170,7 +169,7 @@ func (h *Handler) updateBoard(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	http.Redirect(w, r, v.BoardURL+"&msg="+message+anchor, http.StatusSeeOther)
+	http.Redirect(w, r, v.Links.Board+"&msg="+message+anchor, http.StatusSeeOther)
 }
 
 func applyBoardChange(b *domain.Board, form url.Values) (string, error) {
@@ -181,7 +180,16 @@ func applyBoardChange(b *domain.Board, form url.Values) (string, error) {
 	action := form.Get("action")
 	switch action {
 	case "column-add", "column-edit", "column-delete":
-		return changeBoardColumn(b, action, id("column"), id("move_to"), strings.TrimSpace(form.Get("title")))
+		label := form.Get("label")
+		if i := b.ColumnIndex(id("column")); i >= 0 && !form.Has("label") {
+			label = b.Columns[i].Label
+		}
+		switch label {
+		case "", "planned", "active", "review", "done":
+		default:
+			return "", fmt.Errorf("%w: неизвестная метка столбца", domain.ErrInvalid)
+		}
+		return changeBoardColumn(b, action, id("column"), id("move_to"), strings.TrimSpace(form.Get("title")), label)
 	case "card-start":
 		cardID := id("card")
 		col, _ := b.CardIndex(cardID)
@@ -211,14 +219,14 @@ func applyBoardChange(b *domain.Board, form url.Values) (string, error) {
 	}
 }
 
-func changeBoardColumn(b *domain.Board, action string, id, moveTo int64, title string) (string, error) {
+func changeBoardColumn(b *domain.Board, action string, id, moveTo int64, title, label string) (string, error) {
 	if action != "column-delete" && (title == "" || utf8.RuneCountInString(title) > 80) {
 		return "", fmt.Errorf("%w: введите название столбца длиной от 1 до 80 символов", domain.ErrInvalid)
 	}
 	if action == "column-add" {
 		id = b.NextID
 		b.NextID++
-		b.Columns = append(b.Columns, domain.BoardColumn{ID: id, Title: title})
+		b.Columns = append(b.Columns, domain.BoardColumn{ID: id, Title: title, Label: label})
 		return fmt.Sprintf("#column-%d", id), nil
 	}
 	i := b.ColumnIndex(id)
@@ -227,6 +235,7 @@ func changeBoardColumn(b *domain.Board, action string, id, moveTo int64, title s
 	}
 	if action == "column-edit" {
 		b.Columns[i].Title = title
+		b.Columns[i].Label = label
 		return fmt.Sprintf("#column-%d", id), nil
 	}
 	var anchor string
