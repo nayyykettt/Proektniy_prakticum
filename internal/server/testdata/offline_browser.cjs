@@ -164,13 +164,78 @@ async function launch(profile,cold) {
     await wait("!!document.querySelector('#tp-choices input:checked')","new selection");
     await click("#tp-save");
     await wait("document.querySelector('#tp-ready').textContent.includes('Готово')","reloaded data");
+    // A stale transaction from a previous session must not erase this profile.
+    await check(`(async()=>{
+      const db=await import('/static/offline-db.js'), cfg=await db.config();
+      try { await db.clear('wrong-session'); return false; }
+      catch { return (await db.config()).generation===cfg.generation; }
+    })()`,"stale purge fenced");
+    // Keep a second server-rendered authenticated page open across logout.
+    // The first page will broadcast cache clearing before the logout POST;
+    // its sibling must also stop displaying private server-rendered content.
+    const openStale=async()=>{
+      const {targetId:staleID}=await send("Target.createTarget",{url:base+"/projects",background:true});
+      const staleURL = await until(async()=>(await (await fetch("http://127.0.0.1:" + port + "/json/list")).json()).find(t=>t.id===staleID),"second page target");
+      assert.ok(staleURL,"second page target");
+      const staleSocket = new WebSocket(staleURL.webSocketDebuggerUrl);
+      await new Promise((resolve,reject)=>{staleSocket.onopen=resolve;staleSocket.onerror=reject;});
+      let seq=0;
+      const stalePending=new Map();
+      staleSocket.onmessage=e=>{
+        const m=JSON.parse(e.data);
+        if (!m.id) return;
+        const callback=stalePending.get(m.id);
+        if(callback){stalePending.delete(m.id);callback(m.result);}
+      };
+      const staleSend=(method,params={})=>new Promise(resolve=>{
+        const n=++seq;stalePending.set(n,resolve);staleSocket.send(JSON.stringify({id:n,method,params}));
+      });
+      await until(async()=>{
+        const state=await staleSend("Runtime.evaluate",{expression:"location.pathname==='/projects' && !!document.querySelector('#tp-panel')",returnByValue:true});
+        return state?.result?.value;
+      },"second authenticated page");
+      return {staleID,staleSocket,staleSend};
+    };
+    let {staleID,staleSocket,staleSend}=await openStale();
     await click("form[action='/logout'] button");
     await wait("location.pathname==='/login'","logout");
     await check("(async()=>!(await (await import('/static/offline-db.js')).config()))()","storage cleared");
+    await staleSend("Page.bringToFront");
+    await until(async()=>{
+      const state=await staleSend("Runtime.evaluate",{expression:"location.pathname==='/login' || document.documentElement.hidden",returnByValue:true});
+      return state?.result?.value;
+    },"stale authenticated page hidden or redirected");
+    await send("Target.closeTarget",{targetId:staleID});
+    staleSocket.close();
+    await send("Page.bringToFront");
     await login("offline-next","next-password");
     await check("!document.querySelector('#tp-saved').textContent","user isolation");
+    // Delete only the empty disposable account. Seed a local profile and
+    // a distinct cache so Clear-Site-Data and the login cleanup are verified.
+    await goto("/account","!!document.querySelector('form[action=\"/account/delete\"]')");
+    ({staleID,staleSocket,staleSend}=await openStale());
+    await check(`(async()=>{
+      const db=await import('/static/offline-db.js'),scope=db.marker();
+      const user=Number(document.querySelector('#offline-controls').dataset.user);
+      await db.configure(await db.config(),{scope,user,ids:[],days:30,expires:Date.now()+60000,generation:crypto.randomUUID()});
+      await (await caches.open('teampulse-deletion-fixture')).put('/test/deletion-cache',new Response('disposable'));
+      return !!(await db.config()) && !!(await caches.match('/test/deletion-cache'));
+    })()`,"deletion fixture seeded");
+    await value(`document.querySelector('[name=confirm]').value='offline-next';
+      document.querySelector('form[action="/account/delete"] [name=password]').value='next-password';`);
+    await click("form[action='/account/delete'] button");
+    await wait("location.pathname==='/login' && location.search.includes('account_deleted')","account deleted");
+    await check("!document.cookie.includes('tp_view=')","deleted session marker gone");
+    await check("(async()=>!(await (await import('/static/offline-db.js')).config()) && !(await caches.match('/test/deletion-cache')))()","deletion cache purged");
+    await staleSend("Page.bringToFront");
+    await until(async()=>{
+      const state=await staleSend("Runtime.evaluate",{expression:"location.pathname==='/login' || document.documentElement.hidden",returnByValue:true});
+      return state?.result?.value;
+    },"deleted account stale tab hidden or redirected");
+    await send("Target.closeTarget",{targetId:staleID});
+    staleSocket.close();
     assert.deepEqual(errors,[]);
-    console.log("PASS update, interruption, quota, expiry, cold start with origin down, metrics, zoom, resize, search, review, reconnect, logout and isolation");
+    console.log("PASS update, interruption, quota, expiry, cold start with origin down, metrics, zoom, resize, search, review, reconnect, logout, isolation, account deletion and cache purge");
   } catch (error) {
     console.error(errors, await inspect?.("document.body.innerText.slice(0,1600)").catch(()=>null));
     throw error;

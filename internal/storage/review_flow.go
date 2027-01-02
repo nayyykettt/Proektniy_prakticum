@@ -62,6 +62,17 @@ func (s *Store) writeFlow(ctx context.Context, id, v int64, src any, check int, 
 		return e
 	}
 	return s.tx(ctx, func(t *sql.Tx) error {
+		// A member binding must still refer to a live account at commit time.
+		// Prevent a lease acquired before account deletion from restoring the binding.
+		var stale int
+		if e := t.QueryRowContext(ctx, `SELECT COUNT(*) FROM json_each(?, '$.Members') m
+            WHERE COALESCE(json_extract(m.value, '$.UserID'),0)>0 AND NOT EXISTS(
+                SELECT 1 FROM users u WHERE u.id=json_extract(m.value,'$.UserID'))`, string(b)).Scan(&stale); e != nil {
+			return e
+		}
+		if stale != 0 {
+			return domain.ErrConflict
+		}
 		res, e := t.ExecContext(ctx, "UPDATE review_flow SET payload=?,next_run=0 WHERE project_id=? AND version=? AND lease_until>unixepoch()", string(b), id, v)
 		if e != nil {
 			return e

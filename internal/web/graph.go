@@ -32,7 +32,7 @@ func (h *Handler) reviewPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, e := h.App.Store.GetProject(r.Context(), id)
-	if e != nil || !h.App.ReviewAccess(r.Context(), id, httpx.User(r).Login, httpx.CanAccess(r, p)) {
+	if e != nil || !h.App.ReviewAccess(r.Context(), id, httpx.User(r).ID, httpx.CanAccess(r, p)) {
 		http.NotFound(w, r)
 		return
 	}

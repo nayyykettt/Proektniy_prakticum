@@ -68,10 +68,10 @@
         <input type="password" name="bot_token" autocomplete="new-password" spellcheck="false" required maxlength="150" placeholder="Вставьте токен бота">
         <span class="hint">Создайте отдельного бота через /newbot в <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>. TeamPulse проверит токен, определит имя бота и сохранит токен в зашифрованном виде.</span>
       </label>
-      {{if .Telegram.Linked}}<p class="note">При смене бота разработчикам потребуется заново нажать Start. Замена токена того же бота сохраняет привязки.</p>{{end}}
+      {{if .Telegram.Linked}}<p class="note">При смене бота разработчикам потребуется новая персональная ссылка. Замена токена того же бота сохраняет привязки.</p>{{end}}
       <div><button class="btn btn-accent">{{if .Telegram.Custom}}Проверить и обновить{{else}}Подключить бота{{end}}</button></div>
     </form>
-    <p class="note">Укажите @имя в профиле разработчика. Для регистрации разработчик открывает личный чат с ботом проекта и нажимает Start. Если бот общий, имя не указано или совпадает у нескольких человек, используйте персональную ссылку из профиля.</p>
+    <p class="note">Для подключения откройте персональную ссылку из профиля разработчика и нажмите Start. Имя Telegram используется для отображения и не подтверждает доступ.</p>
     {{if .Telegram.Custom}}
     <details>
       <summary>Отключить бота проекта</summary>

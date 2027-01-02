@@ -60,7 +60,12 @@ export const metadata = () => read('metadata');
 export const operations = () => read('outbox');
 export const filters = id => read('settings',id);
 export const saveFilters = (cfg,id,value) => change(cfg, t => t('settings').put(value,id));
-export const clear = () => change(undefined, t => stores.forEach(name => t(name).clear()));
+// Do not let an older tab clear a newer account's data after a cookie
+// change while its IndexedDB operation was waiting for the transaction.
+export const clear = (expectedMarker = marker()) => change(undefined, (t,_saved,tx) => {
+  if (marker() !== expectedMarker) return tx.abort();
+  stores.forEach(name => t(name).clear());
+});
 
 export function configure(previous, next, revoked = false) {
   return change(previous, (t, saved, tx) => {

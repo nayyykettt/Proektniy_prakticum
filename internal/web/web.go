@@ -58,10 +58,14 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(static))))
 	mux.HandleFunc("GET /home", h.home)
 	mux.HandleFunc("GET /login", h.loginPage)
+	mux.HandleFunc("GET /oauth/{provider}", h.oauthStart)
+	mux.HandleFunc("GET /oauth/{provider}/callback", h.oauthCallback)
 	mux.HandleFunc("POST /login", h.login)
 	mux.HandleFunc("GET /register", h.registerPage)
 	mux.HandleFunc("POST /register", h.register)
 	mux.Handle("POST /logout", h.Auth.Web(http.HandlerFunc(h.logout)))
+	mux.Handle("GET /account", h.Auth.Web(http.HandlerFunc(h.account)))
+	mux.Handle("POST /account/delete", h.Auth.Web(http.HandlerFunc(h.deleteAccount)))
 	mux.HandleFunc("GET /shared/contribution", h.sharedContribution)
 
 	// Каждая страница с {id} или {rid} проверяет, что проект принадлежит пользователю.
@@ -183,11 +187,12 @@ var flashes = map[string]string{
 	"created": "Проект создан. Запущена первая синхронизация.", "sync": "Синхронизация запущена.",
 	"saved": "Изменения сохранены.", "deleted": "Проект удалён.", "report": "Отчёт сформирован.",
 	"team": "Команда сохранена.", "team_deleted": "Команда удалена.", "merged": "Авторы объединены.",
-	"registered":    "Аккаунт создан. Добавьте первый проект.",
-	"scoring":       "Правила оценки сохранены, баллы пересчитаны.",
-	"board_saved":   "Доска обновлена.",
-	"board_closed":  "Задание закрыто.",
-	"board_awarded": "Задание закрыто, баллы начислены.",
+	"account_deleted": "Аккаунт удалён.",
+	"registered":      "Аккаунт создан. Добавьте первый проект.",
+	"scoring":         "Правила оценки сохранены, баллы пересчитаны.",
+	"board_saved":     "Доска обновлена.",
+	"board_closed":    "Задание закрыто.",
+	"board_awarded":   "Задание закрыто, баллы начислены.",
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {

@@ -43,7 +43,7 @@ func (h *Handler) flow(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, 200, struct{}{})
 		return
 	}
-	b, e := h.App.ReviewFlow(r.Context(), p, httpx.User(r).Login, httpx.CanAccess(r, p), q)
+	b, e := h.App.ReviewFlowForUser(r.Context(), p, httpx.User(r), httpx.CanAccess(r, p), q)
 	if e != nil {
 		h.fail(w, e)
 		return

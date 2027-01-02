@@ -26,10 +26,10 @@ type FlowRequest struct {
 	Age                                                                         int
 }
 
-func (s *flowState) role(user string, owner bool) (string, string) {
+func (s *flowState) role(userID int64, owner bool) (string, string) {
 	role, self := "", ""
 	for k, m := range s.Members {
-		if user != "" && strings.EqualFold(m.User, user) && m.Status != "fired" {
+		if userID > 0 && m.UserID == userID && m.Status != "fired" {
 			self = k
 			role = "developer"
 			if m.Role == "manager" && m.Team != "" {
@@ -42,7 +42,7 @@ func (s *flowState) role(user string, owner bool) (string, string) {
 	}
 	return role, self
 }
-func (a *App) ReviewAccess(ctx context.Context, id int64, user string, owner bool) bool {
+func (a *App) ReviewAccess(ctx context.Context, id int64, userID int64, owner bool) bool {
 	if owner {
 		return true
 	}
@@ -50,7 +50,7 @@ func (a *App) ReviewAccess(ctx context.Context, id int64, user string, owner boo
 	if _, err := a.Store.ReadFlow(ctx, id, s, false); err != nil {
 		return false
 	}
-	role, _ := s.role(user, false)
+	role, _ := s.role(userID, false)
 	return role != ""
 }
 func (f *flowBoard) visible(k string) bool {
@@ -269,7 +269,21 @@ func reviewerMatches(login, q string) bool {
 
 func contains(a, b string) bool { return strings.Contains(strings.ToLower(a), strings.ToLower(b)) }
 
+// ReviewFlow is for trusted internal callers. HTTP entrypoints must pass the
+// authenticated user ID directly rather than resolving a mutable login.
 func (a *App) ReviewFlow(ctx context.Context, p domain.Project, user string, owner bool, q FlowRequest) (*flowBoard, error) {
+	u, _, err := a.Store.UserByLogin(ctx, user)
+	if err != nil && !owner {
+		return nil, domain.ErrNotFound
+	}
+	if owner && u.ID == 0 {
+		u.Login = user
+	}
+	return a.ReviewFlowForUser(ctx, p, u, owner, q)
+}
+
+func (a *App) ReviewFlowForUser(ctx context.Context, p domain.Project, identity domain.User, owner bool, q FlowRequest) (*flowBoard, error) {
+	user := identity.Login
 	if q.Action != "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 105*time.Second)
@@ -279,7 +293,7 @@ func (a *App) ReviewFlow(ctx context.Context, p domain.Project, user string, own
 	if write {
 		// Check membership before taking the project lock. The role is
 		// checked again against the leased snapshot before applying changes.
-		if !owner && !a.ReviewAccess(ctx, p.ID, user, false) {
+		if !owner && !a.ReviewAccess(ctx, p.ID, identity.ID, false) {
 			return nil, domain.ErrNotFound
 		}
 		if !a.acquire(p.ID) {
@@ -295,7 +309,7 @@ func (a *App) ReviewFlow(ctx context.Context, p domain.Project, user string, own
 	if write {
 		defer a.Store.ReleaseFlow(p.ID, v)
 	}
-	role, self := s.role(user, owner)
+	role, self := s.role(identity.ID, owner)
 	if role == "" {
 		return nil, domain.ErrNotFound
 	}

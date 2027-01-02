@@ -1,7 +1,13 @@
 .PHONY: run build test test-ui test-integration cover lint docker docker-up
 
 run:            ## Запуск локально (локальные репозитории включаются через ALLOW_LOCAL_REPOS=true)
-	go run ./cmd/teampulse serve
+	@if [ -f .env ]; then \
+		while IFS='=' read -r name value; do \
+			case "$$name" in GOOGLE_CLIENT_ID|GOOGLE_CLIENT_SECRET|GITHUB_CLIENT_ID|GITHUB_CLIENT_SECRET|OAUTH_BASE_URL) \
+				if ! printenv "$$name" >/dev/null; then export "$$name=$$value"; fi ;; \
+			esac; \
+		done < .env; \
+	fi; exec go run ./cmd/teampulse serve
 
 build:          ## Сборка бинарника в bin/
 	CGO_ENABLED=0 go build -trimpath -o bin/teampulse ./cmd/teampulse

@@ -9,6 +9,20 @@ const project = Number(controls?.dataset.project || location.pathname.match(/^\/
 let cfg, projects = [], meta = [], queue = [], current = project;
 let running, resync, retry, expiry, attempts = 0, issue = '', ready = false;
 let cleanup, displayed, revision = 0, online = navigator.onLine;
+// Bind the rendered authenticated page to the cookie marker present when
+// it loaded, even when offline storage is disabled. A different login or
+// logout must never leave server-rendered private information on screen.
+const pageScope = db.marker();
+let leaving = false;
+function leaveStalePage() {
+  if (leaving) return true;
+  if (!controls || pageScope === db.marker()) return false;
+  leaving = true;
+  dispose();
+  document.documentElement.hidden = true;
+  location.replace('/login');
+  return true;
+}
 const node = (tag,text) => {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -29,7 +43,12 @@ async function erase(broadcast = true) {
   cfg = null;
   meta = queue = projects = [];
   if (broadcast) {
-    await db.clear();
+    const scope = db.marker();
+    if (controls && scope !== pageScope) {
+      leaveStalePage();
+      return;
+    }
+    await db.clear(scope);
     channel?.postMessage('clear');
   }
   if (controls) {
@@ -170,8 +189,10 @@ async function show() {
 }
 
 async function refresh() {
+  if (leaveStalePage()) return;
   const previous = cfg;
   cfg = await db.config();
+  if (leaveStalePage()) return;
   clearTimeout(expiry);
   if (cfg && db.valid(cfg) && controls.dataset.user && Number(controls.dataset.user)!==cfg.user) {
     // A stale tab must never erase a newer user's valid profile.
@@ -225,7 +246,7 @@ async function run(selection) {
 }
 
 async function sync(selection) {
-  if (running) return;
+  if (running || leaveStalePage()) return;
   clearTimeout(retry);
   online = navigator.onLine;
   if (!online) { paint(); return; }
@@ -237,7 +258,15 @@ async function sync(selection) {
     else await run(selection);
     attempts = 0;
   } catch (error) {
-    if (denied(error)) await erase();
+    if (denied(error)) {
+      await erase();
+      if (controls.dataset.user && !leaving) {
+        leaving = true;
+        document.documentElement.hidden = true;
+        location.replace('/login');
+        return;
+      }
+    }
     if (error instanceof TypeError) online = false;
     fail(error);
     if (cfg && (!error.status || error.status>=500 || [409,429].includes(error.status)) &&
@@ -307,15 +336,21 @@ async function main() {
     try { await erase(); } finally { event.target.submit(); }
   });
   if (channel) channel.onmessage = e => {
+    if (leaveStalePage()) return;
     if (e.data==='clear') erase(false);
     else if (!running) refresh().catch(fail);
   };
   addEventListener('online',()=>sync());
   addEventListener('offline',()=>{online=false; paint();});
-  addEventListener('pageshow',event=>{if(event.persisted) location.reload();});
-  document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden) refresh().then(()=>{if (cfg && navigator.onLine) sync();}).catch(fail);
+  addEventListener('pageshow',event=>{
+    if (!leaveStalePage() && event.persisted) location.reload();
   });
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && !leaveStalePage()) refresh().then(()=>{if (cfg && navigator.onLine) sync();}).catch(fail);
+  });
+  // Cookie changes do not dispatch a portable event. Poll active pages as a
+  // fallback for browsers without BroadcastChannel and for Clear-Site-Data.
+  setInterval(()=>{if (!document.hidden) leaveStalePage();},1000);
   choices();
   await refresh();
   if (app && !cfg) panel.open = true;

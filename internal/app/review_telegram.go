@@ -173,31 +173,16 @@ func (a *App) pollTelegram(ctx context.Context, projects []domain.Project) error
 	return errors.Join(failures...)
 }
 
-// Only Telegram's sender identity in a private /start may claim a unique,
-// unbound profile. Never redirect a confirmed account on a username change.
-func (s *flowState) register(m tgMessage, now time.Time) bool {
-	name := reviewerLogin(m.From.Username)
-	if name == "" || !botName.MatchString(name) || m.Chat.Type != "private" || m.From.ID <= 0 || m.Chat.ID != m.From.ID {
+// A bare /start may recognize an existing, verified Telegram identity only.
+// Telegram usernames are mutable and must never establish or transfer a binding.
+func (s *flowState) registered(m tgMessage) bool {
+	if m.Chat.Type != "private" || m.From.ID <= 0 || m.Chat.ID != m.From.ID {
 		return false
 	}
-	var found *Member
 	for _, d := range s.Members {
 		if d.TGUser == m.From.ID && d.Chat == m.Chat.ID && d.Status != "fired" {
 			return true
 		}
-		if reviewerLogin(d.Telegram) != name || d.Status == "fired" {
-			continue
-		}
-		if found != nil || d.TGUser != 0 || d.Chat != 0 {
-			return false
-		}
-		found = d
 	}
-	if found == nil {
-		return false
-	}
-	found.Chat, found.TGUser = m.Chat.ID, m.From.ID
-	found.Token, found.Expires = "", time.Time{}
-	s.log(now, 0, found.Login, "Telegram подключён через /start")
-	return true
+	return false
 }

@@ -202,6 +202,7 @@ func TestProjectTelegramRegistrationAndNotifications(t *testing.T) {
 	ctx := t.Context()
 	const token = "87654:example_token_for_local_testing"
 	var sent []string
+	var startToken string
 	botStub(t, func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host != "api.telegram.org" || !strings.HasPrefix(req.URL.Path, "/bot"+token+"/") {
 			t.Fatal("wrong bot")
@@ -212,7 +213,7 @@ func TestProjectTelegramRegistrationAndNotifications(t *testing.T) {
 		case "getWebhookInfo":
 			return botResponse(200, `{"ok":true,"result":{"url":""}}`)
 		case "getUpdates":
-			return botResponse(200, `{"ok":true,"result":[{"update_id":25,"message":{"text":"/start","from":{"id":123,"username":"AleX"},"chat":{"id":123,"type":"private"}}}]}`)
+			return botResponse(200, fmt.Sprintf(`{"ok":true,"result":[{"update_id":24,"message":{"text":"/start","from":{"id":123,"username":"AleX"},"chat":{"id":123,"type":"private"}}},{"update_id":25,"message":{"text":%q,"from":{"id":123,"username":"AleX"},"chat":{"id":123,"type":"private"}}}]}`, "/start "+startToken))
 		case "sendMessage":
 			var m struct {
 				Chat   int64 `json:"chat_id"`
@@ -258,13 +259,15 @@ func TestProjectTelegramRegistrationAndNotifications(t *testing.T) {
 	if strings.Contains(raw[p.ID], token) || strings.Contains(string(settings), token) || strings.Contains(string(settings), "Cipher") {
 		t.Fatal("bot credentials leaked")
 	}
-	if link := call(FlowRequest{Action: "link", Login: "a"}).Link; !strings.HasPrefix(link, "https://t.me/project_bot?start=") {
+	link := call(FlowRequest{Action: "link", Login: "a"}).Link
+	if !strings.HasPrefix(link, "https://t.me/project_bot?start=") {
 		t.Fatal("wrong bot link")
 	}
+	_, startToken, _ = strings.Cut(link, "?start=")
 	check(a.pollTelegram(ctx, []domain.Project{p}))
 	info, err = a.TelegramSettings(ctx, p.ID)
 	check(err)
-	if info.Linked != 1 || len(sent) != 1 {
+	if info.Linked != 1 || len(sent) != 2 || !strings.Contains(sent[0], "персональную ссылку") || strings.HasPrefix(sent[0], p.Name+"\n") || !strings.Contains(sent[1], "подключён") {
 		t.Fatal("registration", info, len(sent))
 	}
 	if cursor, e := a.Store.InboxCursor(ctx, -87654); e != nil || cursor != 26 {
@@ -273,7 +276,7 @@ func TestProjectTelegramRegistrationAndNotifications(t *testing.T) {
 	check(a.ConfigureTelegram(ctx, p.ID, "owner", token, false))
 	call(FlowRequest{Action: "assign", Login: "a", IID: 1})
 	check(a.reviewTick(ctx, p))
-	if len(sent) != 2 || !strings.Contains(sent[1], "назначено") || !strings.Contains(sent[1], "Продлить") {
+	if len(sent) != 3 || !strings.Contains(sent[2], "назначено") || !strings.Contains(sent[2], "Продлить") {
 		t.Fatal(sent)
 	}
 	call(FlowRequest{Action: "deadline", IID: 1, Cycle: 1, Due: time.Now().UTC().Add(time.Hour)})
@@ -298,28 +301,32 @@ func TestProjectTelegramRegistrationAndNotifications(t *testing.T) {
 	}
 }
 
-func TestRegistrationRequiresUniquePrivateSender(t *testing.T) {
+func TestRegistrationRequiresVerifiedPrivateSender(t *testing.T) {
 	s := newFlow()
-	now := time.Now()
 	m := tgMessage{From: tgPerson{ID: 7, Username: "name"}, Chat: tgPerson{ID: 7, Type: "private"}}
-	for _, k := range []string{"a", "b"} {
-		s.Members[k] = &Member{Profile: Profile{Login: k, Telegram: "@name"}}
+	s.Members["a"] = &Member{Profile: Profile{Login: "a", Telegram: "@name"}}
+	if s.registered(m) || s.Members["a"].Chat != 0 {
+		t.Fatal("username-only binding")
 	}
-	if s.register(m, now) {
-		t.Fatal("ambiguous account")
+	now := time.Now()
+	raw := "1_test"
+	s.Members["a"].Token = digest(raw)
+	s.Members["a"].Expires = now.Add(time.Minute)
+	if !s.bind(raw, m.Chat.ID, m.From.ID, now) {
+		t.Fatal("valid link rejected")
 	}
-	delete(s.Members, "b")
+	m.From.Username = "changed"
+	if !s.registered(m) {
+		t.Fatal("verified sender no longer recognized")
+	}
 	m.Chat.Type = "group"
-	if s.register(m, now) {
+	if s.registered(m) {
 		t.Fatal("group binding")
 	}
 	m.Chat.Type = "private"
-	if !s.register(m, now) {
-		t.Fatal("matching private account")
-	}
-	m.Chat.ID, m.From.ID = 8, 8
-	if s.register(m, now) || s.Members["a"].Chat != 7 {
-		t.Fatal("redirected existing binding")
+	m.Chat.ID, m.From.ID, m.From.Username = 8, 8, "name"
+	if s.registered(m) || s.bind(raw, 8, 8, now) || s.Members["a"].Chat != 7 {
+		t.Fatal("redirected existing binding or accepted reused link")
 	}
 }
 

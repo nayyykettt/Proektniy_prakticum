@@ -329,7 +329,6 @@ type tgPerson struct {
 }
 type tgMessage struct {
 	sourceToken string
-	dedicated   bool
 	From, Chat  tgPerson
 	Text        string
 }
@@ -364,7 +363,6 @@ func (a *App) pollInbox(ctx context.Context, projects []domain.Project, bot botC
 		}
 		if m.Chat.Type == "private" && m.From.ID == m.Chat.ID && m.Chat.ID > 0 {
 			m.sourceToken = bot.token
-			m.dedicated = len(projects) == 1
 			reply := ""
 			matched := false
 			for _, p := range projects {
@@ -431,7 +429,7 @@ func (a *App) botCommand(ctx context.Context, p domain.Project, m tgMessage, cal
 	now := time.Now().UTC()
 	if cmd == "/start" {
 		if raw == "" {
-			if !m.dedicated || s.ProjectBot == nil || !s.register(m, now) {
+			if !s.registered(m) {
 				return "", nil
 			}
 		} else if !s.bind(raw, m.Chat.ID, m.From.ID, now) {

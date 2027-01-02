@@ -1,0 +1,27 @@
+{{define "content"}}
+<section class="split">
+  <div class="split-side">
+    <h1 class="display-s">Настройки аккаунта</h1>
+    <p class="note">Логин: <strong>{{.User.Login}}</strong></p>
+    <a href="/projects" class="btn btn-outline">К проектам</a>
+  </div>
+  <div>
+    <div class="danger-note">Необратимо</div>
+    <h2 class="display-s">Удаление аккаунта</h2>
+    <p class="note">Учётная запись и связь с провайдером входа удалятся, действующие сессии будут недействительны. Данные на этом устройстве очистятся. Существующие резервные копии, журналы и сведения у Git-провайдеров не удаляются этой операцией.</p>
+    <p class="note">Для защиты проектов сначала необходимо удалить каждый принадлежащий вам проект отдельно.</p>
+    {{if .Projects}}
+    <p role="alert" class="danger-note">У вас есть проекты ({{.Projects}}). Удаление аккаунта недоступно.</p>
+    <a class="btn btn-accent" href="/projects">Посмотреть проекты</a>
+    {{else}}
+      {{if not .UsesPassword}}<p class="note">Перед удалением повторно войдите через Google или GitHub. Подтверждение доступно в течение пяти минут после входа.</p>{{end}}
+      <form method="post" action="/account/delete" class="form-grid">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label class="field span2">Введите свой логин для подтверждения <input name="confirm" required maxlength="128" autocomplete="off" placeholder="{{.User.Login}}"></label>
+        {{if .UsesPassword}}<label class="field span2">Текущий пароль <input type="password" name="password" required autocomplete="current-password" maxlength="128"></label>{{end}}
+        <div class="span2"><button class="btn btn-danger btn-lg" type="submit">Удалить аккаунт навсегда</button></div>
+      </form>
+    {{end}}
+  </div>
+</section>
+{{end}}

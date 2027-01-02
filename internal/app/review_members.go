@@ -77,6 +77,9 @@ func (s *flowState) updateMember(d Profile, id int64, now time.Time, actor strin
 		m.GitID = id
 	}
 	if d.Status == "fired" || m.User != "" && !strings.EqualFold(m.User, d.User) {
+		if !strings.EqualFold(m.User, d.User) {
+			m.UserID = 0
+		}
 		m.Token, m.Expires = "", time.Time{}
 		m.Chat, m.TGUser = 0, 0
 	}
@@ -265,14 +268,20 @@ func (f *flowBoard) member(ctx context.Context, a *App, q FlowRequest, gh provid
 	if old != nil && old.Active > 0 && (d.Status != old.Status || d.Disabled != old.Disabled || d.From != old.From || d.Until != old.Until) && (!q.Keep || d.Status == "fired") {
 		return invalid("сначала переназначьте или отмените активные ревью")
 	}
-	if d.User != "" {
+	var bindingID int64
+	if f.Role == "manager" {
+		if existing := f.state.Members[d.Login]; existing != nil {
+			bindingID = existing.UserID
+		}
+	} else if d.User != "" {
 		u, _, err := a.Store.UserByLogin(ctx, d.User)
 		if err != nil {
 			return invalid("пользователь TeamPulse не найден")
 		}
 		d.User = u.Login
+		bindingID = u.ID
 		for k, m := range f.state.Members {
-			if strings.EqualFold(m.User, d.User) && k != d.Login {
+			if m.UserID == bindingID && k != d.Login {
 				return invalid("пользователь уже привязан")
 			}
 		}
@@ -299,6 +308,11 @@ func (f *flowBoard) member(ctx context.Context, a *App, q FlowRequest, gh provid
 			}
 		}
 	}
+	if m != nil && m.UserID != bindingID {
+		m.Token, m.Expires = "", time.Time{}
+		m.Chat, m.TGUser = 0, 0
+	}
 	f.state.updateMember(d, id, f.now, actor)
+	f.state.Members[d.Login].UserID = bindingID
 	return nil
 }

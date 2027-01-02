@@ -52,3 +52,17 @@ func scanUser(row *sql.Row) (domain.User, string, error) {
 	u.CreatedAt = fromUnix(created)
 	return u, hash, err
 }
+
+// OAuthUser не связывает внешнюю учётную запись с локальной по совпадению логина.
+// Пустой хеш исключает вход по паролю. Уникальный индекс защищает от гонки при регистрации.
+func (s *Store) OAuthUser(ctx context.Context, provider, subject string) (domain.User, error) {
+	key := provider + ":" + subject
+	_, err := s.db.ExecContext(ctx, `INSERT INTO users(login,password_hash,created_at,oauth_identity)
+        VALUES (? || '-' || lower(hex(randomblob(8))), '', ?, ?)
+        ON CONFLICT(oauth_identity) DO NOTHING`, provider, unix(time.Now()), key)
+	if err != nil {
+		return domain.User{}, err
+	}
+	u, _, err := scanUser(s.db.QueryRowContext(ctx, `SELECT id, login, password_hash, created_at FROM users WHERE oauth_identity=?`, key))
+	return u, err
+}

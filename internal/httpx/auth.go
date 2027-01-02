@@ -43,9 +43,13 @@ func (id identity) ok() bool { return id.bearer || id.user.ID != 0 }
 
 // Users — хранилище учётных записей.
 type Users interface {
+	OAuthUser(ctx context.Context, provider, subject string) (domain.User, error)
 	CreateUser(ctx context.Context, login, passwordHash string) (domain.User, error)
 	GetUser(ctx context.Context, id int64) (domain.User, error)
 	UserByLogin(ctx context.Context, login string) (domain.User, string, error)
+	CreateSession(ctx context.Context, userID int64, hash string, expires int64) error
+	SessionActive(ctx context.Context, userID int64, hash string, now int64) (bool, error)
+	RevokeSession(ctx context.Context, userID int64, hash string) error
 }
 
 // Auth — аутентификация пользователей (логин/пароль, cookie-сессия) и Bearer-токен для API.
@@ -83,6 +87,12 @@ func (a *Auth) identify(r *http.Request) identity {
 	}
 	uid, err := strconv.ParseInt(subject, 10, 64)
 	if err != nil || uid <= 0 {
+		return identity{}
+	}
+	// A valid signature alone is not authorization: only an issued, active
+	// server-side session may use a cookie. Legacy cookies fail closed.
+	active, err := a.Users.SessionActive(r.Context(), uid, SessionHash(c.Value), time.Now().Unix())
+	if err != nil || !active {
 		return identity{}
 	}
 	u, err := a.Users.GetUser(r.Context(), uid)
@@ -198,9 +208,18 @@ func (a *Auth) Register(w http.ResponseWriter, r *http.Request, login, password,
 	}
 	u, err := a.Users.CreateUser(r.Context(), login, hash)
 	if err == nil {
-		a.startSession(w, u)
+		err = a.startSession(w, r, u)
 	}
 	return u, err
+}
+
+// LoginOAuth открывает сессию после проверки идентификатора у провайдера.
+func (a *Auth) LoginOAuth(w http.ResponseWriter, r *http.Request, provider, subject string) error {
+	u, err := a.Users.OAuthUser(r.Context(), provider, subject)
+	if err == nil {
+		err = a.startSession(w, r, u)
+	}
+	return err
 }
 
 // Login проверяет логин и пароль и выставляет cookie сессии.
@@ -221,24 +240,47 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password str
 	if !secure.CheckPassword(password, hash) {
 		return domain.User{}, ErrBadCredentials
 	}
-	a.startSession(w, u)
-	return u, nil
+	return u, a.startSession(w, r, u)
 }
 
-func (a *Auth) startSession(w http.ResponseWriter, u domain.User) {
+// SessionHash stores only a one-way hash of the opaque signed cookie.
+func SessionHash(raw string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) }
+
+func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, u domain.User) error {
 	session := a.Box.NewSession(strconv.FormatInt(u.ID, 10), sessionTTL)
+	_, exp, ok := a.Box.SessionDetails(session)
+	if !ok {
+		return errors.New("ошибка создания сессии")
+	}
+	if err := a.Users.CreateSession(r.Context(), u.ID, SessionHash(session), exp); err != nil {
+		return err
+	}
 	a.setMarker(w, session, int(sessionTTL.Seconds()))
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: session, Path: "/",
 		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
 	})
+	return nil
 }
 
 // LoggedIn — есть ли у запроса действующая пользовательская сессия (для страниц входа).
 func (a *Auth) LoggedIn(r *http.Request) bool { return a.identify(r).user.ID != 0 }
 
-// Logout удаляет сессию.
-func (a *Auth) Logout(w http.ResponseWriter) {
+// Logout revokes the exact server-side session and then clears browser cookies.
+func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) error {
+	id := current(r)
+	if id.user.ID != 0 && id.session != "" {
+		if err := a.Users.RevokeSession(r.Context(), id.user.ID, SessionHash(id.session)); err != nil {
+			return err
+		}
+	}
+	a.ClearSessionCookies(w)
+	return nil
+}
+
+// ClearSessionCookies is used after account deletion; its sessions were
+// already revoked atomically by the database foreign-key cascade.
+func (a *Auth) ClearSessionCookies(w http.ResponseWriter) {
 	a.setMarker(w, "", -1)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
 		Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})

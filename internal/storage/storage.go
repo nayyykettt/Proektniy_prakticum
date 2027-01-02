@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"teampulse/internal/secure"
 
 	_ "modernc.org/sqlite"
 )
@@ -30,6 +33,22 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
+	}
+	// Never repair permissions of an arbitrary DB_PATH parent. It must not be
+	// writable by other users (SQLite creates auxiliary files there).
+	parent, err := os.Lstat(filepath.Dir(absPath))
+	if err != nil || !parent.IsDir() || parent.Mode().Perm()&0022 != 0 {
+		return nil, fmt.Errorf("каталог БД должен быть обычным и недоступным для записи другим пользователям")
+	}
+	// Check auxiliary files before opening SQLite, which could otherwise
+	// follow an existing link. Later WAL/SHM files inherit private DB mode.
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if err := secure.PrivateFile(absPath+suffix, false); err != nil {
+			return nil, fmt.Errorf("защита вспомогательного файла БД: %w", err)
+		}
+	}
+	if err := secure.PrivateFile(absPath, true); err != nil {
+		return nil, fmt.Errorf("защита базы данных: %w", err)
 	}
 	dbPath := filepath.ToSlash(absPath)
 	if !strings.HasPrefix(dbPath, "/") {

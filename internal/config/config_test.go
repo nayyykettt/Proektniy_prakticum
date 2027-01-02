@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -55,5 +56,40 @@ func TestSecretDoesNotFollowDanglingLink(t *testing.T) {
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("unexpected target: %v", err)
+	}
+}
+
+func TestPrivateExistingDeploymentData(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix mode test")
+	}
+	parent := filepath.Join(t.TempDir(), "var", "lib")
+	dir := filepath.Join(parent, "teampulse")
+	if err := os.MkdirAll(filepath.Join(dir, "repos"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{parent, dir, filepath.Join(dir, "repos")} {
+		if err := os.Chmod(p, 0750); err != nil {
+			t.Skip(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "teampulse.db"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DATA_DIR", dir)
+	t.Setenv("DB_PATH", filepath.Join(dir, "teampulse.db"))
+	t.Setenv("APP_SECRET", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DBPath != filepath.Join(dir, "teampulse.db") {
+		t.Fatal("wrong DB path")
+	}
+	for p, want := range map[string]os.FileMode{parent: 0750, dir: 0700, filepath.Join(dir, "repos"): 0700, filepath.Join(dir, "secret.key"): 0600} {
+		info, err := os.Stat(p)
+		if err != nil || info.Mode().Perm() != want {
+			t.Fatalf("%s: expected %o (%v)", p, want, err)
+		}
 	}
 }

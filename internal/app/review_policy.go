@@ -149,6 +149,7 @@ type Profile struct {
 }
 type Member struct {
 	Profile
+	UserID                   int64 `json:",omitempty"` // immutable TeamPulse account identifier; never supplied by a client
 	GitID, Chat, TGUser      int64
 	Token                    string
 	Expires                  time.Time

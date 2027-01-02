@@ -34,7 +34,14 @@ func (h *Handler) loginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	h.renderAuth(w, r, http.StatusOK, "login", r.URL.Query().Get("login"), "")
+	var msg string
+	switch r.URL.Query().Get("msg") {
+	case "oauth_failed":
+		msg = "Провайдер не подтвердил вход. Попробуйте ещё раз."
+	case "oauth_cancel":
+		msg = "Вход отменён. Выберите способ входа."
+	}
+	h.renderAuth(w, r, http.StatusOK, "login", r.URL.Query().Get("login"), msg)
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
@@ -88,6 +95,9 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
-	h.Auth.Logout(w)
+	if err := h.Auth.Logout(w, r); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

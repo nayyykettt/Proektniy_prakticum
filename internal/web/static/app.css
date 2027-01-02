@@ -480,6 +480,12 @@ html:has(> body > main.bare > .auth) { scrollbar-gutter: stable; }
 .auth-head { display: flex; flex-direction: column; gap: 12px; }
 .auth-head .display-l { font-size: min(56px, 11.5cqi); }
 .auth-head .lead { font-size: 18px; line-height: 1.5; min-height: 2lh; }
+.auth-social { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.auth-social span { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--muted); }
+.auth-social span::before, .auth-social span::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.auth-social a { display: flex; justify-content: center; align-items: center; gap: 9px; min-height: 52px;
+  border: 1px solid var(--line); border-radius: 999px; color: var(--ink); font-size: 16px; font-weight: 500; text-decoration: none; }
+.auth-social a:hover, .auth-social a:focus-visible { background: var(--surface); border-color: var(--muted); }
 .auth-foot { font-size: 16px; color: var(--muted); }
 .auth-form .field input:not(:placeholder-shown) { background: #e8f0fe; }
 [data-theme=dark] .auth-form .field input { background: #153247; }
