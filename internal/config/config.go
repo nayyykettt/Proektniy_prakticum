@@ -6,12 +6,19 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"teampulse/internal/secure"
 )
+
+type OAuthClient struct {
+	ID, Secret string
+}
 
 // Config — все настройки сервиса. Источник — только переменные окружения,
 // чтобы одинаково работать локально, в Docker и на любом хостинге.
@@ -21,9 +28,12 @@ type Config struct {
 	DBPath   string
 	ReposDir string
 
-	AppSecret    []byte // ключ для шифрования токенов и подписи cookie
-	APIToken     string // сервисный Bearer-токен для JSON API (доступ ко всем проектам)
-	CookieSecure bool
+	AppSecret       []byte // ключ для шифрования токенов и подписи cookie
+	APIToken        string // сервисный Bearer-токен для JSON API (доступ ко всем проектам)
+	CookieSecure    bool
+	OAuthBaseURL    string
+	Google, GitHub  OAuthClient
+	TrustLocalProxy bool
 
 	AllowLocalRepos bool          // разрешить локальные пути и приватные адреса (dev/тесты)
 	MaxCommits      int           // максимум новых коммитов за одну синхронизацию
@@ -42,13 +52,22 @@ type Config struct {
 // Load читает окружение и валидирует значения.
 func Load() (*Config, error) {
 	c := &Config{
-		Addr:            env("ADDR", ":8080"),
+		Addr:            env("ADDR", "127.0.0.1:8080"),
 		DataDir:         env("DATA_DIR", "./data"),
 		APIToken:        os.Getenv("API_TOKEN"),
 		PolicyPath:      os.Getenv("ZEROCRACY_POLICY"),
 		ExcludePatterns: splitList(os.Getenv("EXCLUDE_PATTERNS")),
 	}
 	var errs []error
+	c.OAuthBaseURL = strings.TrimRight(env("OAUTH_BASE_URL", "http://localhost:8080"), "/")
+	c.Google = OAuthClient{os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET")}
+	c.GitHub = OAuthClient{os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("GITHUB_CLIENT_SECRET")}
+	u, err := url.Parse(c.OAuthBaseURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+		errs = append(errs, errors.New("OAUTH_BASE_URL должен содержать HTTPS-адрес без пути или локальный HTTP-адрес"))
+	}
+	c.TrustLocalProxy = envBool("TRUST_LOCAL_PROXY", false, &errs)
 	c.CookieSecure = envBool("COOKIE_SECURE", false, &errs)
 	c.AllowLocalRepos = envBool("ALLOW_LOCAL_REPOS", false, &errs)
 	c.AutoAssign = envBool("ZEROCRACY_AUTO_ASSIGN", false, &errs)
@@ -71,8 +90,11 @@ func Load() (*Config, error) {
 
 	c.DBPath = env("DB_PATH", filepath.Join(c.DataDir, "teampulse.db"))
 	c.ReposDir = filepath.Join(c.DataDir, "repos")
-	if err := os.MkdirAll(c.ReposDir, 0o750); err != nil {
-		return nil, fmt.Errorf("создание каталога данных: %w", err)
+	if err := secure.PrivateDirectory(c.DataDir, true); err != nil {
+		return nil, fmt.Errorf("защита каталога данных: %w", err)
+	}
+	if err := secure.PrivateDirectory(c.ReposDir, false); err != nil {
+		return nil, fmt.Errorf("защита каталога репозиториев: %w", err)
 	}
 	secret, err := loadSecret(c.DataDir)
 	if err != nil {
@@ -92,14 +114,25 @@ func loadSecret(dataDir string) ([]byte, error) {
 		return []byte(s), nil
 	}
 	path := filepath.Join(dataDir, "secret.key")
+	if err := secure.PrivateFile(path, false); err != nil {
+		return nil, fmt.Errorf("защита файла секрета: %w", err)
+	}
 	if b, err := os.ReadFile(path); err == nil {
 		return hexDecode(strings.TrimSpace(string(b)))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("чтение секрета: %w", err)
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(path, []byte(hex.EncodeToString(buf)), 0o600); err != nil {
+	// Не перезаписываем ключ при одновременном запуске или наличии символьной ссылки.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("создание секрета: %w", err)
+	}
+	_, writeErr := f.WriteString(hex.EncodeToString(buf))
+	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return nil, fmt.Errorf("сохранение секрета: %w", err)
 	}
 	return buf, nil

@@ -1,0 +1,195 @@
+{{define "pageHead"}}<link rel="stylesheet" href="{{asset "board.css"}}"><script src="{{asset "board.js"}}" defer></script>{{end}}
+{{define "boardTokens"}}
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.Board.Revision}}">
+{{end}}
+
+{{define "columnLabel"}}
+<label class="field">Метка карточек
+  <select name="label">
+    <option value="">Автоматически</option>
+    <option value="planned" {{if eq . "planned"}}selected{{end}}>В планах</option>
+    <option value="active" {{if eq . "active"}}selected{{end}}>В работе</option>
+    <option value="review" {{if eq . "review"}}selected{{end}}>На ревью</option>
+    <option value="done" {{if eq . "done"}}selected{{end}}>Готово</option>
+  </select>
+  <span class="hint">Метка не меняет дату начала работы и не подтверждает приёмку.</span>
+</label>
+{{end}}
+{{define "content"}}
+<section class="board-header">
+  <div class="hero-title">
+    <div class="crumbs"><a href="{{.Links.Overview}}">{{.Project.Name}}</a></div>
+    <h1 class="display-xl">Доска</h1>
+  </div>
+  <details class="board-create" data-board-overlay="popover" data-context="{{.Project.Name}} · Доска" {{if not .Board.Columns}}open{{end}}>
+    <summary class="btn btn-accent"><span aria-hidden="true">+</span> Добавить столбец</summary>
+    <form method="post" action="{{.Links.Board}}" class="board-form">
+      {{template "boardTokens" .}}
+      <label class="field">Название столбца<input name="title" maxlength="80" required></label>
+      {{template "columnLabel" ""}}
+      <button class="btn btn-accent" name="action" value="column-add">Добавить</button>
+    </form>
+  </details>
+</section>
+
+{{if and .Available .Board.Columns}}
+<details class="block board-issue-link" data-board-overlay="drawer" data-context="{{.Project.Name}} · Доска">
+  <summary>Связать задачу из Т1 Код</summary>
+  <form method="post" action="{{.Links.Board}}" class="board-form">
+    {{template "boardTokens" .}}
+    <label class="field">Задача Т1 Код
+      <select name="issue" required>
+        <option value="">Выберите задачу</option>
+        {{range .Available}}<option value="{{.IID}}">#{{.IID}} · {{.Title}} · {{if eq .State "closed"}}закрыта{{else}}открыта{{end}}</option>{{end}}
+      </select>
+    </label>
+    <label class="field">Карточка
+      <select name="card">
+        <option value="">Создать в первом столбце</option>
+        {{range .Board.Columns}}{{range .Cards}}{{if not (or .Closed .IssueIID)}}<option value="{{.ID}}">#{{.ID}} · {{.Title}}</option>{{end}}{{end}}{{end}}
+      </select>
+    </label>
+    <p class="hint">После привязки цена карточки обнулится. Баллы начисляются за закрытие задачи в Т1 Код. Приёмка на доске учитывается отдельно в метриках поставки.</p>
+    <button class="btn btn-accent" name="action" value="issue-link">Связать задачу</button>
+  </form>
+</details>
+{{end}}
+{{if .Board.Columns}}
+<nav class="quick filters" data-filter=".board-card" aria-label="Статусы задач" hidden>
+  <button aria-pressed="true" data-tag="">Все задачи</button><button data-tag="planned">В планах</button>
+  <button data-tag="active">В работе</button><button data-tag="review">На ревью</button><button data-tag="done">Готово</button>
+  <a href="/projects/{{.Project.ID}}/settings#colors">Цвета статусов</a>
+</nav>
+<p hidden data-no-match role="status">Задач с таким статусом нет.</p>
+<div class="board-scroll" role="region" aria-label="Столбцы доски" tabindex="0">
+  <div class="board-track" data-colors="{{range $k,$v := .Project.BoardColors}}{{$k}}:{{$v}};{{end}}">
+    {{range .Board.Columns}}
+    {{$column := .}}
+    <section class="board-column" data-column="{{.ID}}" id="column-{{.ID}}" aria-labelledby="column-title-{{.ID}}">
+      <div class="board-column-head">
+        <h2 id="column-title-{{.ID}}">{{.Title}}</h2>
+        <span class="board-count mono" title="Карточек">{{len .Cards}}</span>
+      </div>
+        <details class="board-column-menu" data-board-overlay="popover" data-context="Карточек в столбце: {{len .Cards}}">
+          <summary title="Настроить столбец" aria-label="Настроить столбец «{{.Title}}»">⋯</summary>
+          <form method="post" action="{{$.Links.Board}}" class="board-form">
+            {{template "boardTokens" $}}
+            <input type="hidden" name="column" value="{{.ID}}">
+            <label class="field">Название<input name="title" value="{{.Title}}" maxlength="80" required></label>
+            {{template "columnLabel" .Label}}
+            <button class="btn btn-outline" name="action" value="column-edit">Сохранить</button>
+            {{if .Cards}}
+              {{if gt (len $.Board.Columns) 1}}
+              <label class="field">Перенести карточки при удалении
+                <select name="move_to">
+                  <option value="">Выберите столбец</option>
+                  {{range $.Board.Columns}}{{if ne .ID $column.ID}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}
+                </select>
+              </label>
+              {{else}}<p class="hint">Создайте другой столбец или удалите карточки, чтобы убрать этот столбец.</p>{{end}}
+            {{end}}
+            {{if or (not .Cards) (gt (len $.Board.Columns) 1)}}
+            <button class="btn btn-danger" name="action" value="column-delete" formnovalidate>Удалить столбец</button>
+            {{end}}
+          </form>
+        </details>
+      <div class="board-cards">
+        {{range .Cards}}
+        <article class="board-card" data-card="{{.ID}}" id="card-{{.ID}}">
+          <button type="button" class="board-grip" aria-label="Переместить «{{.Title}}»" title="Перетащить карточку">
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="3" r="1.3"/><circle cx="11" cy="3" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="13" r="1.3"/><circle cx="11" cy="13" r="1.3"/></svg>
+          </button>
+          <details class="board-card-editor" data-board-overlay="drawer" data-context="Карточка #{{.ID}} · {{if .Closed}}Приёмка завершена{{else if .StartedAt}}В работе{{else}}Ещё не начата{{end}}" {{if eq .ID $.OpenCardID}}open{{end}}>
+            <summary>
+              <span class="task-mark" data-status="{{cardStatus . $column}}">#{{.ID}}</span>
+              <span class="board-card-title">{{.Title}}</span>
+              {{$issue := index $.Linked .IssueIID}}
+              {{if .IssueIID}}<span class="board-card-points">Т1 Код #{{.IssueIID}}{{if $issue.State}} · {{if eq $issue.State "closed"}}закрыта{{else}}открыта{{end}}{{end}}</span>{{end}}
+              {{if or .Closed .Points}}
+              <span class="board-card-meta">
+                {{if .Closed}}<span class="board-card-status">Принято</span>{{end}}
+                {{if not .IssueIID}}
+                {{with index $.Awards .ID}}{{if gt .Points 0}}
+                <span class="board-card-weight" aria-label="Начислено {{.Points}} {{plural .Points "балл" "балла" "баллов"}} · {{index $.AuthorNames .AuthorID}}">{{.Points}}<span class="weight-plus" aria-hidden="true">+</span><span class="weight-author"> · {{index $.AuthorNames .AuthorID}}</span></span>
+                {{end}}{{else}}{{if gt .Points 0}}
+                <span class="board-card-weight" aria-label="Цена: {{.Points}} {{plural .Points "балл" "балла" "баллов"}}">{{.Points}}<span class="weight-plus" aria-hidden="true">+</span></span>
+                {{end}}{{end}}
+                {{end}}
+              </span>
+              {{end}}
+              {{with .Description}}<span class="board-card-preview">{{.}}</span>{{end}}
+            </summary>
+            <form method="post" action="{{$.Links.Board}}" class="board-form">
+              {{template "boardTokens" $}}
+              <input type="hidden" name="card" value="{{.ID}}">
+              <label class="field">Название<input name="title" value="{{.Title}}" maxlength="120" required></label>
+              <label class="field">Описание<textarea name="description" rows="3" maxlength="4000">{{.Description}}</textarea></label>
+              {{if not .Closed}}
+              <label class="field">Тип задачи<input name="type" maxlength="40" value="{{.Type}}"></label>
+              <label class="field">Размер задачи<input name="size" maxlength="20" value="{{.Size}}" placeholder="Например, S, M или L"></label>
+              {{if .StartedAt}}<span class="hint">В работе с {{.StartedAt.Format "02.01.2006 15:04"}} UTC</span>{{end}}
+              {{if .IssueIID}}<p class="hint">TeamPulse начисляет баллы один раз при закрытии задачи в Т1 Код.</p>
+              {{else}}<label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" required></label>{{end}}
+              {{end}}
+              {{if and (not .Closed) (not .StartedAt)}}<h3 class="board-editor-section">Положение и приёмка</h3>{{end}}
+              <label class="field">Столбец
+                <select name="column">
+                  {{range $.Board.Columns}}<option value="{{.ID}}" {{if eq .ID $column.ID}}selected{{end}}>{{.Title}}</option>{{end}}
+                </select>
+              </label>
+              {{if not .Closed}}
+                {{if $.Developers}}
+                <label class="field">Исполнитель при приёмке
+                  <select name="author">
+                    <option value="">Выберите разработчика</option>
+                    {{range $.Developers}}
+                    <option value="{{.ID}}" {{if eq .ID $issue.AssigneeID}}selected{{end}}>{{.Name}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
+                    {{end}}
+                  </select>
+                  <span class="hint">Исполнитель определяет командный срез. Для начисления баллов его нужно указать.</span>
+                </label>
+                {{else}}
+                <p class="hint">Синхронизируйте репозиторий, чтобы выбрать разработчика для начисления баллов.</p>
+                {{end}}
+              {{end}}
+              <div class="row-actions">
+                <button class="btn btn-accent" name="action" value="card-edit">Сохранить</button>
+                {{if not .Closed}}{{if not .StartedAt}}<button class="btn btn-outline" name="action" value="card-start">Отметить начало работы</button>{{end}}<button class="btn btn-outline" name="action" value="card-close">Принять задание</button>{{end}}
+                <button class="btn btn-danger" name="action" value="card-delete" formnovalidate>Удалить</button>
+              </div>
+            </form>
+          </details>
+        </article>
+        {{else}}
+        <p class="board-empty">Пока нет карточек</p>
+        {{end}}
+      </div>
+      <details class="board-add-card" data-board-overlay="drawer" data-context="Доска · {{.Title}}">
+        <summary class="btn btn-white"><span aria-hidden="true">+</span> Добавить карточку</summary>
+        <form method="post" action="{{$.Links.Board}}" class="board-form">
+          {{template "boardTokens" $}}
+          <input type="hidden" name="column" value="{{.ID}}">
+          <label class="field">Название<input name="title" maxlength="120" required></label>
+          <label class="field">Описание<textarea name="description" rows="3" maxlength="4000"></textarea></label>
+          <label class="field">Тип задачи<input name="type" maxlength="40"></label>
+          <label class="field">Размер задачи<input name="size" maxlength="20" placeholder="Например, S, M или L"></label>
+          <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="0" required></label>
+          <button class="btn btn-accent" name="action" value="card-add">Добавить</button>
+        </form>
+      </details>
+    </section>
+    {{end}}
+  </div>
+</div>
+<form class="board-move-form" method="post" action="{{.Links.Board}}" hidden>
+  {{template "boardTokens" .}}
+  <input type="hidden" name="action" value="card-move">
+  <input type="hidden" name="card">
+  <input type="hidden" name="column">
+  <input type="hidden" name="before">
+</form>
+{{else}}
+<section class="empty"><p class="empty-title">На доске пока нет столбцов</p><p class="muted">Добавьте столбец, чтобы создать первую карточку.</p></section>
+{{end}}
+{{end}}

@@ -112,10 +112,16 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 	}
 	sm := s.Summary
 
-	if sm.Commits == 0 && sm.MRMerged == 0 {
+	if !s.HasActivity() {
 		add(Info, "commits", "Нет активности за период",
 			"Проверьте выбранный период, ветку проекта и дату последней синхронизации.")
 		return out
+	}
+	if d := s.Delivery; d.Regressions+d.PendingIncidents > 0 {
+		add(Warning, "regression_14_share", fmt.Sprintf("Выпусков с регрессией или откатом — %d", d.Regressions+d.PendingIncidents), "Проверьте журнал поставки, включая незавершённые окна. Воспроизведите сбой и добавьте регрессионный тест.")
+	}
+	if v := sm.OldestUnansweredH; v != nil && *v >= 24 {
+		add(Warning, "oldest_unanswered_h", fmt.Sprintf("Самый старый запрос без ответа ждёт %.1f ч", *v), "Проверьте очередь в журнале поставки. Если запрос актуален, назначьте ответственного за ревью.")
 	}
 	if sm.BusFactor == 1 && sm.FilesTracked >= 10 && len(s.Ownership) > 0 {
 		o := s.Ownership[0]
@@ -127,7 +133,7 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Дробите задачи на MR поменьше, договоритесь о SLA на ревью (например, 1 рабочий день), ограничьте число одновременно открытых MR (WIP-лимит).")
 	}
 	if v := sm.FirstReviewMedianH; v != nil && *v > 24 {
-		add(Warning, "first_review_median_h", fmt.Sprintf("Ревью начинается в среднем через %.0f ч", *v),
+		add(Warning, "first_review_median_h", fmt.Sprintf("Медиана ожидания ревью составляет %.0f ч", *v),
 			"Выделите слоты на ревью в течение дня и настройте уведомления/ротацию ревьюеров.")
 	}
 	if v := sm.LargeMRShare; v != nil && *v > 30 {
@@ -135,16 +141,16 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Большие MR ревьюят поверхностно. Используйте feature flags и декомпозицию на независимые шаги.")
 	}
 	if v := sm.ReviewCoverage; v != nil && *v < 70 && sm.MRMerged >= 3 {
-		add(Warning, "review_coverage", fmt.Sprintf("Только %.0f%% MR прошли ревью", *v),
-			"Включите обязательный approve перед влитием в настройках защищённой ветки.")
+		add(Warning, "review_coverage", fmt.Sprintf("У %.0f%% MR есть комментарий до слияния", *v),
+			"Проверьте, где фиксируется одобрение и какие изменения требуют независимой проверки.")
 	}
 	if v := sm.TestRatio; v != nil && *v < 20 && sm.Commits >= 10 {
 		add(Warning, "test_ratio", fmt.Sprintf("Тесты затрагиваются лишь в %.0f%% коммитов", *v),
 			"Добавьте в критерии «готово» наличие тестов на новую логику и проверку покрытия в CI.")
 	}
 	if v := sm.ReworkRate; v != nil && *v > 25 {
-		add(Warning, "rework_rate", fmt.Sprintf("Высокий rework: %.0f%% правок — переделка свежего кода", *v),
-			"Уточняйте требования до начала работы, чаще показывайте промежуточный результат, проверьте hotspots ниже.")
+		add(Warning, "rework_rate", fmt.Sprintf("Повторные изменения затрагивают %.0f%% строк", *v),
+			"Проверьте, связаны ли правки с плановым рефакторингом или с исправлением ошибок.")
 	}
 	offTotal := deref(sm.OffHoursShare) + deref(sm.WeekendShare)
 	if offTotal > 25 && sm.Commits >= 10 {

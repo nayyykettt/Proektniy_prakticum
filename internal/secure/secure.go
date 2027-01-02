@@ -2,7 +2,6 @@
 package secure
 
 import (
-	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -12,8 +11,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -108,19 +105,25 @@ func (b *Box) NewSession(subject string, ttl time.Duration) string {
 
 // ParseSession проверяет cookie и возвращает субъект сессии.
 func (b *Box) ParseSession(cookie string) (string, bool) {
+	subject, _, ok := b.SessionDetails(cookie)
+	return subject, ok
+}
+
+// SessionDetails возвращает срок действия только после проверки подписи.
+func (b *Box) SessionDetails(cookie string) (string, int64, bool) {
 	v, ok := b.Verify(cookie)
 	if !ok {
-		return "", false
+		return "", 0, false
 	}
 	parts := strings.Split(v, "|")
 	if len(parts) != 3 {
-		return "", false
+		return "", 0, false
 	}
 	exp, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil || time.Now().Unix() > exp {
-		return "", false
+		return "", 0, false
 	}
-	return parts[0], true
+	return parts[0], exp, true
 }
 
 // CSRFToken — токен формы, привязанный к сессии.
@@ -144,43 +147,4 @@ func Mask(s string) string {
 		return "***"
 	}
 	return s[:4] + "…" + s[len(s)-2:]
-}
-
-// ValidateRemoteURL разрешает только http(s) URL без учётных данных и, если
-// allowPrivate=false, запрещает адреса внутренней сети (защита от SSRF).
-func ValidateRemoteURL(ctx context.Context, raw string, allowPrivate bool) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return nil, errors.New("некорректный URL")
-	}
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !allowPrivate {
-			return nil, errors.New("разрешены только https-адреса")
-		}
-	default:
-		return nil, errors.New("поддерживаются только https-адреса")
-	}
-	if u.User != nil {
-		return nil, errors.New("не указывайте логин/токен в URL — используйте поле токена")
-	}
-	if allowPrivate {
-		return u, nil
-	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, u.Hostname())
-	if err != nil {
-		return nil, fmt.Errorf("хост %q не найден", u.Hostname())
-	}
-	for _, ip := range ips {
-		if isPrivate(ip.IP) {
-			return nil, fmt.Errorf("адрес %q ведёт во внутреннюю сеть", u.Hostname())
-		}
-	}
-	return u, nil
-}
-
-func isPrivate(ip net.IP) bool {
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }

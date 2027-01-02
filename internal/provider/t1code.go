@@ -9,12 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/secure"
 )
 
 // T1Code — клиент REST API Т1 Код (Сфера.Код). Платформа совместима с GitLab API v4,
@@ -35,14 +37,34 @@ func NewT1Code(baseURL, projectID, token string, client *http.Client) (*T1Code, 
 	if baseURL == "" || strings.TrimSpace(projectID) == "" {
 		return nil, fmt.Errorf("%w: для Т1 Код нужны адрес инстанса и ID проекта", domain.ErrInvalid)
 	}
+	u, err := secure.ValidateRemoteURL(context.Background(), baseURL, true)
+	if err != nil {
+		return nil, fmt.Errorf("%w: адрес Т1 Код: %v", domain.ErrInvalid, err)
+	}
+	if token != "" {
+		if err := secure.ValidateTokenURL(u); err != nil {
+			return nil, fmt.Errorf("%w: %v", domain.ErrInvalid, err)
+		}
+	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = secure.NewRemoteClient(false, 30*time.Second)
+	}
+	// PRIVATE-TOKEN нужно защищать и при передаче стороннего HTTP-клиента.
+	protected := *client
+	protected.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := secure.SameOriginRedirect(req, via); err != nil {
+			return err
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(req, via)
+		}
+		return nil
 	}
 	return &T1Code{
 		base:    baseURL + "/api/v4",
 		project: url.PathEscape(strings.Trim(projectID, "/")),
 		token:   token,
-		http:    client,
+		http:    &protected,
 		workers: 4,
 		backoff: time.Second,
 	}, nil
@@ -57,21 +79,29 @@ type APIError struct {
 func (e *APIError) Error() string { return fmt.Sprintf("Т1 Код: %s (HTTP %d)", e.Msg, e.Status) }
 
 type apiUser struct {
+	ID       int64
+	State    string
+	Bot      bool
 	Username string `json:"username"`
 	Name     string `json:"name"`
 }
 
 type apiMR struct {
-	IID       int        `json:"iid"`
-	Title     string     `json:"title"`
-	State     string     `json:"state"`
-	CreatedAt time.Time  `json:"created_at"`
-	MergedAt  *time.Time `json:"merged_at"`
-	ClosedAt  *time.Time `json:"closed_at"`
-	Author    apiUser    `json:"author"`
+	Source_branch, Target_branch, Web_url, Description string
+	Draft                                              bool
+	Updated_at                                         time.Time
+	Reviewers                                          []apiUser
+	IID                                                int        `json:"iid"`
+	Title                                              string     `json:"title"`
+	State                                              string     `json:"state"`
+	CreatedAt                                          time.Time  `json:"created_at"`
+	MergedAt                                           *time.Time `json:"merged_at"`
+	ClosedAt                                           *time.Time `json:"closed_at"`
+	Author                                             apiUser    `json:"author"`
 }
 
 type apiNote struct {
+	Type      string
 	Body      string    `json:"body"`
 	System    bool      `json:"system"`
 	CreatedAt time.Time `json:"created_at"`
@@ -120,6 +150,13 @@ func (c *T1Code) FetchMergeRequests(ctx context.Context, since time.Time) ([]dom
 			AuthorLogin: m.Author.Username, AuthorName: m.Author.Name,
 			Additions: -1, Deletions: -1,
 		}
+		pull := &domain.Pull{Source: m.Source_branch, Target: m.Target_branch, URL: m.Web_url, Body: m.Description, Draft: m.Draft, Updated: m.Updated_at.UTC(), EventsOK: true}
+		for _, u := range m.Reviewers {
+			if !u.Bot && u.Username != "" {
+				pull.Remote = append(pull.Remote, strings.ToLower(u.Username))
+			}
+		}
+		out[i].Details = pull
 		if state == "merged" && out[i].MergedAt == nil { // старые версии API
 			out[i].MergedAt = utc(m.ClosedAt)
 		}
@@ -162,9 +199,34 @@ func (c *T1Code) fillDetails(ctx context.Context, mr *domain.MergeRequest) error
 			return err
 		}
 		for _, n := range notes {
-			approve := n.System && strings.HasPrefix(strings.ToLower(n.Body), "approved")
+			body := strings.ToLower(strings.TrimSpace(n.Body))
+			if n.System {
+				event := domain.ReviewEvent{Actor: strings.ToLower(n.Author.Username), At: n.CreatedAt.UTC()}
+				switch {
+				case body == "marked this merge request as ready" || body == "marked this merge request as ready for review":
+					event.Kind = "ready"
+				case body == "requested changes" && human(n.Author.Username, mr.AuthorLogin) && !n.Author.Bot:
+					event.Kind = "changes"
+				case strings.HasPrefix(body, "requested review from @") && !strings.Contains(strings.TrimPrefix(body, "requested review from @"), " "):
+					event.Kind = "assign"
+					event.Target = strings.TrimPrefix(body, "requested review from @")
+				case strings.HasPrefix(body, "added ") && strings.Contains(body, " commit"):
+					event.Kind = "revision"
+				}
+				if event.Kind != "" {
+					mr.Details.Events = append(mr.Details.Events, event)
+				}
+			}
+			approve := n.System && body == "approved this merge request"
 			if (n.System && !approve) || n.Author.Username == "" || n.Author.Username == mr.AuthorLogin {
 				continue
+			}
+			if !n.Author.Bot && human(n.Author.Username, mr.AuthorLogin) && (approve || n.Type == "DiffNote") {
+				kind := "review"
+				if approve {
+					kind = "approved"
+				}
+				mr.Details.Events = append(mr.Details.Events, domain.ReviewEvent{Kind: kind, Actor: strings.ToLower(n.Author.Username), At: n.CreatedAt.UTC()})
 			}
 			r := reviews[n.Author.Username]
 			if r == nil {
@@ -190,10 +252,7 @@ func (c *T1Code) fillDetails(ctx context.Context, mr *domain.MergeRequest) error
 			mr.FirstReviewAt = &at
 		}
 	}
-	if mr.State != "merged" {
-		return nil // размер нужен только для влитых MR; открытые догрузятся после влития
-	}
-	add, del, err := c.diffSize(ctx, path)
+	add, del, err := c.diffSize(ctx, path, mr.Details)
 	if err != nil {
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusForbidden) {
@@ -201,22 +260,64 @@ func (c *T1Code) fillDetails(ctx context.Context, mr *domain.MergeRequest) error
 		}
 		return err
 	}
+	if len(mr.Details.Changes) > 0 {
+		err = c.paginate(ctx, path+"/commits", nil, func(dec *json.Decoder) error {
+			var commits []struct{ ID string }
+			if err := dec.Decode(&commits); err != nil {
+				return err
+			}
+			for _, item := range commits {
+				mr.Details.CommitsSHA = append(mr.Details.CommitsSHA, item.ID)
+			}
+			return nil
+		})
+		if err != nil {
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Status != 403 && apiErr.Status != 404 {
+				return err
+			}
+			mr.Details.MissingCommits = true
+		}
+	}
+	mr.Details.FilesOK = true
 	mr.Additions, mr.Deletions = add, del
 	return nil
 }
 
 // diffSize считает строки +/- по unified diff MR.
-func (c *T1Code) diffSize(ctx context.Context, mrPath string) (int, int, error) {
+func (c *T1Code) diffSize(ctx context.Context, mrPath string, p *domain.Pull) (int, int, error) {
 	var add, del int
 	err := c.paginate(ctx, mrPath+"/diffs", nil, func(dec *json.Decoder) error {
 		var diffs []struct {
-			Diff string `json:"diff"`
+			Diff                                                                       string `json:"diff"`
+			Old_path, New_path                                                         string
+			New_file, Deleted_file, Renamed_file, Generated_file, Too_large, Collapsed bool
 		}
 		if err := dec.Decode(&diffs); err != nil {
 			return err
 		}
 		for _, d := range diffs {
 			a, r := countDiff(d.Diff)
+			kind := "modified"
+			switch {
+			case d.New_file:
+				kind = "added"
+			case d.Deleted_file:
+				kind = "removed"
+			case d.Renamed_file:
+				kind = "renamed"
+			}
+			f := domain.FileChange{Path: d.New_path, Kind: kind, Additions: a, Deletions: r, Excluded: d.Generated_file}
+			if d.Renamed_file {
+				f.PreviousPath = d.Old_path
+			}
+			if d.Collapsed || d.Too_large {
+				f.Additions = -1
+				f.Deletions = -1
+			}
+			if f.Path != "" {
+				p.Changes = append(p.Changes, domain.PullFile{FileChange: f})
+			}
 			add += a
 			del += r
 		}
@@ -302,9 +403,9 @@ func (c *T1Code) paginate(ctx context.Context, path string, q url.Values, fn fun
 		q = url.Values{}
 	}
 	q.Set("per_page", "100")
-	page := "1"
-	for i := 0; page != "" && i < 1000; i++ {
-		q.Set("page", page)
+	page := 1
+	for i := 0; i < 1000; i++ {
+		q.Set("page", strconv.Itoa(page))
 		resp, err := c.do(ctx, http.MethodGet, path, q, nil)
 		if err != nil {
 			return err
@@ -314,12 +415,17 @@ func (c *T1Code) paginate(ctx context.Context, path string, q url.Values, fn fun
 		if err != nil {
 			return fmt.Errorf("Т1 Код: неожиданный формат ответа %s: %w", path, err)
 		}
-		page = resp.Header.Get("X-Next-Page")
+		next := resp.Header.Get("X-Next-Page")
+		if next == "" {
+			return nil
+		}
+		n, err := strconv.Atoi(next)
+		if err != nil || n <= page {
+			return errors.New("Т1 Код: некорректный номер следующей страницы")
+		}
+		page = n
 	}
-	if page != "" {
-		return fmt.Errorf("Т1 Код: превышен лимит страниц; неполная загрузка не сохранена")
-	}
-	return nil
+	return errors.New("Т1 Код: превышен лимит страниц; неполная загрузка не сохранена")
 }
 
 // do выполняет запрос с повторами при 429/5xx и сетевых сбоях.
@@ -370,10 +476,11 @@ func (c *T1Code) do(ctx context.Context, method, path string, q url.Values, body
 			lastErr = &retryAfter{d: time.Duration(secs) * time.Second, status: resp.StatusCode}
 			continue
 		}
-		if resp.StatusCode >= 400 {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			resp.Body.Close()
 			return nil, &APIError{Status: resp.StatusCode, Msg: statusText(resp.StatusCode)}
 		}
+		resp.Body = http.MaxBytesReader(nil, resp.Body, 16<<20)
 		return resp, nil
 	}
 	if ra, ok := lastErr.(*retryAfter); ok {
@@ -407,4 +514,78 @@ func utc(t *time.Time) *time.Time {
 	}
 	u := t.UTC()
 	return &u
+}
+
+func (c *T1Code) Assign(ctx context.Context, iid int, before, after []string) error {
+	ids := []int64{}
+	for _, login := range after {
+		resp, err := c.do(ctx, "GET", "/users", url.Values{"username": {login}}, nil)
+		if err != nil {
+			return err
+		}
+		var users []apiUser
+		err = json.NewDecoder(resp.Body).Decode(&users)
+		resp.Body.Close()
+		if err != nil || len(users) != 1 || users[0].ID <= 0 || users[0].Bot || users[0].State != "active" || !strings.EqualFold(users[0].Username, login) {
+			return errors.New("нет активной учётной записи Т1 Код")
+		}
+		ids = append(ids, users[0].ID)
+	}
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d", c.project, iid)
+	check := func(method string, body io.ReadSeeker, expected []string) error {
+		resp, err := c.do(ctx, method, path, nil, body)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		var m apiMR
+		if err = json.NewDecoder(resp.Body).Decode(&m); err != nil {
+			return err
+		}
+		var got []string
+		for _, u := range m.Reviewers {
+			got = append(got, strings.ToLower(u.Username))
+		}
+		expected = slices.Clone(expected)
+		slices.Sort(got)
+		slices.Sort(expected)
+		if m.IID != iid || m.Reviewers == nil || !slices.Equal(expected, got) {
+			return errors.New("Т1 Код не подтвердил состав ревьюеров, обновите PR")
+		}
+		return nil
+	}
+	if err := check("GET", nil, before); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string][]int64{"reviewer_ids": ids})
+	return check("PUT", strings.NewReader(string(b)), after)
+}
+
+// ReviewMembers использует только опубликованные адреса и явный статус участника.
+func (c *T1Code) ReviewMembers(ctx context.Context, meta *domain.PullCache) error {
+	accounts, blocked := map[string]string{}, map[string]bool{}
+	err := c.paginate(ctx, "/projects/"+c.project+"/members/all", nil, func(dec *json.Decoder) error {
+		var users []struct {
+			Username, State, Public_email string
+			Bot                           bool
+			Access_level                  *int
+		}
+		if err := dec.Decode(&users); err != nil {
+			return err
+		}
+		for _, u := range users {
+			k := strings.ToLower(u.Username)
+			if u.Public_email != "" && k != "" {
+				accounts[strings.ToLower(u.Public_email)] = k
+			}
+			if u.Bot || u.State != "" && u.State != "active" || u.Access_level != nil && *u.Access_level < 20 {
+				blocked[k] = true
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		meta.Accounts, meta.Blocked = accounts, blocked
+	}
+	return err
 }

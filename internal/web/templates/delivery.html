@@ -1,0 +1,163 @@
+{{define "pageHead"}}<link rel="stylesheet" href="{{asset "delivery.css"}}">{{end}}
+{{define "content"}}
+<section class="hero">
+  <div class="hero-title">
+
+    <h1 class="display-xl">Журнал поставки</h1>
+    <p class="lead">Все даты и время в журнале вводятся в UTC.</p>
+  </div>
+  <a class="btn btn-accent" href="{{.Links.Analytics}}">К аналитике →</a>
+</section>
+{{if .Summary}}
+<form class="filterbar" method="get">
+  <label class="inline">Команда<select name="team"><option value="0">Вся команда</option>
+    {{range .Teams}}<option value="{{.ID}}" {{if eq64 .ID $.Filter.TeamID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label class="inline">с <input type="date" name="from" value="{{.Filter.From}}" required></label>
+  <label class="inline">по <input type="date" name="to" value="{{.Filter.To}}" required></label>
+  <button class="btn btn-accent">Обновить показатели</button>
+</form>
+{{$snap := .Summary.Snapshot}}
+<section class="metrics">
+  <h2>Показатели за период</h2>
+  <div><strong>{{sum $snap.Delivery.MatureChanges $snap.Delivery.PendingChanges}}</strong>Выпусков</div>
+  <div><strong>{{.AIReleases}}</strong>С участием ИИ</div>
+  <div><strong>{{pct .Stable}}</strong>Без регрессий за 14 дней</div>
+  <div><strong>{{hours $snap.Summary.MRLeadTimeMeanH}}</strong>Среднее время до слияния</div>
+</section>
+<nav class="quick filters"><a href="#work">Задачи</a><a href="#reviews">Ревью</a><a href="#releases">Выпуски</a>
+<a href="{{.Links.Analytics}}#agents">Разработка с ИИ →</a></nav>
+<p class="note">Фильтры меняют показатели. В журнале ниже доступны все записи проекта.</p>
+{{end}}
+<div class="delivery-sections">
+<section class="panel block" id="work">
+  <h2 class="display-s">Фактическое время по принятой задаче</h2>
+  {{if .Tasks}}
+    <form method="get" action="/projects/{{.Project.ID}}/delivery#work" class="filterbar">
+      <input type="hidden" name="from" value="{{.Filter.From}}">
+      <input type="hidden" name="to" value="{{.Filter.To}}">
+      {{if .Filter.TeamID}}<input type="hidden" name="team" value="{{.Filter.TeamID}}">{{end}}
+      <label class="inline">Задача
+        <select name="task" required>
+          <option value="">Выберите карточку</option>
+          {{range .Tasks}}<option value="{{.CardID}}" {{if $.Task}}{{if eq $.Task.CardID .CardID}}selected{{end}}{{end}}>#{{.CardID}} · {{.Title}}{{if .IssueIID}} · Т1 Код #{{.IssueIID}}{{end}}</option>{{end}}
+        </select>
+      </label>
+      <button class="btn btn-outline">Открыть</button>
+    </form>
+  {{else}}<p class="note">Примите первое задание на доске, чтобы внести затраты.</p>{{end}}
+  {{with .Task}}
+    <h3 class="display-xs">#{{.CardID}} · {{.Title}}</h3>
+    <p class="note">Приёмка {{.AcceptedAt.Format "02.01.2006 15:04:05"}} UTC · {{printf "%.2f" $.TaskHours}} чел.-ч · {{if .EffortVerifiedAt}}учёт подтверждён{{else}}ожидает подтверждения{{end}}</p>
+    {{if .Work}}
+    <div class="table-wrap">
+      <table class="t">
+        <thead><tr><th>Участник</th><th>Начало</th><th>Конец</th><th>Действие</th></tr></thead>
+        <tbody>{{range .Work}}
+          <tr><td>{{index $.Names .AuthorID}}</td><td>{{.StartedAt.Format "02.01.2006 15:04:05"}}</td><td>{{.EndedAt.Format "02.01.2006 15:04:05"}}</td>
+            <td><form method="post">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="author" value="{{.AuthorID}}">
+              <input type="hidden" name="started" value="{{.StartedAt.Format "2006-01-02T15:04:05"}}">
+              <input type="hidden" name="ended" value="{{.EndedAt.Format "2006-01-02T15:04:05"}}">
+              <button class="btn btn-danger" name="action" value="work-delete">Удалить интервал</button>
+            </form></td></tr>
+        {{end}}</tbody>
+      </table>
+    </div>
+    <form method="post" class="row-actions">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      {{if .EffortVerifiedAt}}<button class="btn btn-outline" name="action" value="work-reopen">Снять подтверждение</button>
+      {{else}}<button class="btn btn-accent" name="action" value="work-verify">Подтвердить полный учёт времени</button>{{end}}
+    </form>
+    {{end}}
+    {{if $.Authors}}
+    <form method="post" class="filterbar">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <label class="inline">Участник<select name="author" required><option value="">Выберите</option>{{range $.Authors}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+      <label class="inline">Начало<input type="datetime-local" name="started" step="1" required></label>
+      <label class="inline">Конец<input type="datetime-local" name="ended" step="1" required></label>
+      <button class="btn btn-outline" name="action" value="work-add">Добавить интервал</button>
+    </form>
+    <p class="note">Внесите фактическое время на разработку, ревью и исправления до приёмки. Изменение интервалов снимает подтверждение.</p>
+    {{else}}<p class="note">Синхронизируйте репозиторий, чтобы загрузить список участников.</p>{{end}}
+  {{end}}
+</section>
+<section class="panel block" id="reviews">
+  <h2 class="display-s">Ожидание человеческого ревью</h2>
+  <p class="note">Укажите первую готовность PR/MR и первый ответ по существу от другого участника. Пока ответа нет, оставьте поля ответа пустыми.</p>
+  <form method="post" class="board-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Уникальный ID PR/MR<input name="ref" maxlength="200" value="{{.Review.Ref}}" placeholder="Например, owner/repo!42" {{if .Review.Ref}}readonly{{end}} required></label>
+    <label class="field">Автор PR/MR<select name="author"><option value="">Не указан</option>{{range .Authors}}<option value="{{.ID}}" {{if eq .ID $.Review.AuthorID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <label class="field">Готовность к ревью<input type="datetime-local" step="1" name="ready" value="{{if not .Review.ReadyAt.IsZero}}{{.Review.ReadyAt.Format "2006-01-02T15:04:05"}}{{end}}" required></label>
+    <label class="field">Первый ответ<input type="datetime-local" step="1" name="reviewed" value="{{with .Review.ReviewedAt}}{{.Format "2006-01-02T15:04:05"}}{{end}}"></label>
+    <label class="field">Кто ответил<select name="reviewer"><option value="">Нет ответа</option>{{range .Authors}}<option value="{{.ID}}" {{if eq .ID $.Review.ReviewerID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <div class="row-actions">
+      <button class="btn btn-accent" name="action" value="review">Сохранить PR/MR</button>
+      {{if .Review.Ref}}<button class="btn btn-danger" name="action" value="review-delete" formnovalidate>Удалить запись</button><a href="{{.Links.Delivery}}#reviews">Добавить другой PR/MR</a>{{end}}
+    </div>
+  </form>
+  {{if .Reviews}}
+  <div class="table-wrap">
+    <table class="t"><thead><tr><th>PR/MR</th><th>Готов к ревью</th><th>Первый ответ</th></tr></thead><tbody>
+      {{range .Reviews}}<tr><td><a href="{{$.Links.Delivery}}&amp;review={{urlquery .Ref}}#reviews">{{.Ref}}</a></td><td>{{.ReadyAt.Format "02.01.2006 15:04"}}</td><td>{{with .ReviewedAt}}{{.Format "02.01.2006 15:04"}}{{else}}Ожидает{{end}}</td></tr>{{end}}
+    </tbody></table>
+  </div>
+  {{end}}
+</section>
+<section class="panel block" id="releases">
+  <h2 class="display-s">Выпуски, участие ИИ и регрессии за 14 дней</h2>
+  <p class="note">Регистрируйте каждое изменение, выпущенное в эксплуатацию. При подтверждённой регрессии или откате укажите дату первого из этих событий.</p>
+  <form method="post" class="board-form">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label class="field">Уникальный ID изменения<input name="ref" maxlength="200" value="{{.Change.Ref}}" placeholder="Например, SHA коммита" {{if .Change.Ref}}readonly{{end}} required></label>
+    <label class="field">Ответственный<select name="author"><option value="">Не указан</option>{{range .Authors}}<option value="{{.ID}}" {{if eq .ID $.Change.AuthorID}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+    <label class="field">Выпуск в эксплуатацию<input type="datetime-local" step="1" name="released" value="{{if not .Change.ReleasedAt.IsZero}}{{.Change.ReleasedAt.Format "2006-01-02T15:04:05"}}{{end}}" required></label>
+    <p class="note">Для связи с ревью укажите одинаковые ID и ответственного в обеих записях. Для автоматической разметки используйте полный SHA коммита с пометкой AI-Mode.</p>
+    <label class="field">Участие ИИ<select name="mode"><option value="">Нет данных</option>
+      <option value="human" {{if eq .Change.Evidence.Mode "human"}}selected{{end}}>Без ИИ</option>
+      <option value="assisted" {{if eq .Change.Evidence.Mode "assisted"}}selected{{end}}>Человек с ИИ</option>
+      <option value="agent" {{if eq .Change.Evidence.Mode "agent"}}selected{{end}}>Задача делегирована агенту</option>
+    </select></label>
+    <label class="field">Инструмент ИИ<select name="tool"><option value="">Нет данных</option>
+      {{range $key, $name := .AITools}}<option value="{{$key}}" {{if eq $.Change.Evidence.Tool $key}}selected{{end}}>{{$name}}</option>{{end}}
+    </select></label>
+    <label class="field">Риск изменения<select name="risk"><option value="">Нет данных</option>
+      <option value="standard" {{if eq .Change.Evidence.Risk "standard"}}selected{{end}}>Обычный</option>
+      <option value="high" {{if eq .Change.Evidence.Risk "high"}}selected{{end}}>Высокий</option>
+    </select></label>
+    <label class="field">Тесты до выпуска<select name="tests"><option value="">Нет данных</option>
+      <option value="passed" {{if eq .Change.Evidence.Tests "passed"}}selected{{end}}>Пройдены</option>
+      <option value="failed" {{if eq .Change.Evidence.Tests "failed"}}selected{{end}}>Ошибка</option>
+      <option value="skipped" {{if eq .Change.Evidence.Tests "skipped"}}selected{{end}}>Пропущены</option>
+    </select></label>
+    <label class="field">Проверки безопасности<select name="security"><option value="">Нет данных</option>
+      <option value="passed" {{if eq .Change.Evidence.Security "passed"}}selected{{end}}>Пройдены</option>
+      <option value="failed" {{if eq .Change.Evidence.Security "failed"}}selected{{end}}>Ошибка</option>
+      <option value="skipped" {{if eq .Change.Evidence.Security "skipped"}}selected{{end}}>Пропущены</option>
+    </select></label>
+    <label class="field">Ревью до выпуска, чел.-мин<input type="number" name="review_minutes" min="0" max="1000000" placeholder="Нет данных" value="{{with .Change.Evidence.ReviewMinutes}}{{.}}{{end}}"></label>
+    <label class="field">Исправления до выпуска, чел.-мин<input type="number" name="fix_minutes" min="0" max="1000000" placeholder="Нет данных" value="{{with .Change.Evidence.FixMinutes}}{{.}}{{end}}"></label>
+    <label class="field">Дата инцидента<input type="datetime-local" step="1" name="incident" value="{{with .Change.IncidentAt}}{{.Format "2006-01-02T15:04:05"}}{{end}}"></label>
+    <label class="field">Тип инцидента
+      <select name="kind">
+        <option value="">Инцидент не зарегистрирован</option>
+        <option value="regression" {{if eq .Change.IncidentKind "regression"}}selected{{end}}>Подтверждённая регрессия</option>
+        <option value="rollback" {{if eq .Change.IncidentKind "rollback"}}selected{{end}}>Откат</option>
+      </select>
+    </label>
+    <div class="row-actions">
+      <button class="btn btn-accent" name="action" value="release">Сохранить изменение</button>
+      {{if .Change.Ref}}<button class="btn btn-danger" name="action" value="release-delete" formnovalidate>Удалить запись</button><a href="{{.Links.Delivery}}#releases">Добавить другое изменение</a>{{end}}
+    </div>
+  </form>
+  {{if .Changes}}
+  <div class="table-wrap">
+    <table class="t"><thead><tr><th>Изменение</th><th>Выпуск</th><th>Инцидент</th></tr></thead><tbody>
+      {{range .Changes}}<tr><td><a href="{{$.Links.Delivery}}&amp;change={{urlquery .Ref}}#releases">{{.Ref}}</a></td><td>{{.ReleasedAt.Format "02.01.2006 15:04"}}</td><td>{{with .IncidentAt}}{{.Format "02.01.2006 15:04"}}{{else}}—{{end}}</td></tr>{{end}}
+    </tbody></table>
+  </div>
+  {{end}}
+</section>
+</div>
+{{end}}

@@ -1,0 +1,117 @@
+.topbar-in { height: 72px; gap: 24px; }
+.tabs a { padding: 10px 16px; }
+.heading, .subheading, .compactline { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.heading { margin: 26px 0 22px; }
+.heading h1 { font-size: 48px; font-weight: 500; line-height: 1.12; letter-spacing: -2px; margin: 0 auto 0 0; }
+.subheading { margin: 28px 0 16px; }
+.subheading h2,.compactline h2 { font-size: 30px; letter-spacing: -1px; line-height: 1.2; font-weight: 500; margin: 0; }
+.metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
+.metricbox,.riskpanel,.trendpanel,.compactline { background: var(--surface); border-radius: 24px; padding: 20px 24px; }
+.metricbox:first-child { background: var(--accent); color: white; }
+.metricbox strong { display: block; font-size: 44px; line-height: 1.15; font-weight: 500; letter-spacing: -2px; margin-top: 6px; }
+.metricbox small { font-size: 18px; letter-spacing: 0; }
+.twopanel { display: grid; grid-template-columns: minmax(0,1.42fr) minmax(0,1fr); gap: 24px; }
+.riskrow { display: flex; gap: 18px; align-items: center; padding: 15px 0; }
+.riskrow+.riskrow { border-top: 1px solid var(--line); }
+.riskrow span { flex: none; white-space: nowrap; font-size: 23px; color: var(--accent-deep); }
+.riskrow b { font-weight: 500; font-size: 17px; }
+.riskrow p,.compactline p { color: var(--muted); font-size: 14px; margin: 3px 0 0; }
+.riskpanel { padding: 7px 24px; }
+.trendpanel { display: flex; align-items: center; flex: 1; min-height: 224px; }
+.block.compactline { margin: 12px 0; padding: 16px 24px; flex-direction: row; border: 0; }
+.compactline h2 { font-size: 21px; }
+a.metricbox { text-decoration: none; }
+.metricbox, .heading, .riskrow { overflow-wrap: anywhere; }
+.weekly { display: flex; flex-direction: column; min-width: 0; }
+.weekly .chart-box { width: 100%; height: 194px; }
+.user a { color: var(--ink); text-decoration: none; }
+.user a[aria-current] { color: var(--accent-deep); }
+.page:has(.heading) { padding-bottom: 36px; }
+.page:has(.heading) ~ .footer .footer-in { padding-block: 14px; }
+.period { position: relative; max-width: 100%; }
+.period summary { cursor: pointer; white-space: normal; }
+.period summary::after { content:"⌄"; }
+.period .filterbar { position: absolute; top: calc(100% + 8px); right: 0; width: min(570px, 92vw); z-index: 5; box-shadow: 0 8px 30px #0002; }
+.period select { max-width: 100%; }
+#quality-score { padding: 24px 0; scroll-margin-top: 90px; }
+#quality-score p { margin-block: 8px; }
+#delivery summary { cursor: pointer; margin-block: 12px; }
+.page:has(.heading) .block:not(.compactline) { padding: 24px 0; }
+.page:has(.heading) .t th { white-space: normal; }
+/* При компактном показе остаются имя, баллы, коммиты, дни, тесты и файлы. */
+.block:has([name="allColumns"]:not(:checked)) .contributors tr > :is(:nth-child(5), :nth-child(n+7):nth-child(-n+11)),
+.block:has([name="withValues"]:checked) .unavailable { display: none; }
+.contributors a { color: var(--accent-deep); }
+
+@media(max-width: 1080px) {
+  .topbar-in { height: auto; flex-wrap: wrap; gap: 8px; padding-block: 12px; }
+  .tabs { order: 3; width: 100%; justify-content: space-between; padding: 0; }
+  .tabs a { font-size: 15px; padding: 10px 14px; }
+  .heading h1 { font-size: 36px; }
+  .period .filterbar { position: static; width: 100%; margin: 8px 0 0; }
+  .heading:has(.period[open]) .period { order: 3; width: 100%; }
+  .heading { gap: 8px; flex-wrap: wrap; }
+  .heading .btn { padding: 10px 15px; font-size: 14px; }
+  .metricbox { padding: 16px; border-radius: 20px; font-size: 14px; }
+  .metricbox strong { font-size: 34px; }
+  .metrics { gap: 10px; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .twopanel { grid-template-columns: 1fr; gap: 0; }
+  .trendpanel { padding: 18px 24px; }
+  .subheading h2 { font-size: 25px; }
+  .riskrow { padding: 12px 0; }
+  .compactline a { flex: none; }
+  .compactline h2 { font-size: 20px; }
+  .board-track { width: 100%; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+  .board-column { width: 100%; min-width: 0; padding: 12px; }
+  .board-column h2 { font-size: 18px; }
+  .board-column .btn { padding-inline: 10px; font-size: 14px; }
+  .hero { padding: 26px 0; }
+  .display-xl { font-size: 42px; }
+}
+
+@media(max-width: 760px) {
+  .brand { font-size: 21px; }
+  .user { gap: 10px; font-size: 13px; }
+  .user .btn { padding: 6px 12px; min-height: 38px; font-size: 13px; }
+  .tabs { display: grid; grid-template-columns: repeat(3,1fr); gap: 3px; }
+  .tabs a { text-align: center; font-size: 14px; padding: 9px 4px; }
+  .topbar-in { padding-block: 9px; }
+  .period { grid-column: 1/-1; grid-row: 2; }
+  .period summary { width: 100%; }
+  .period label { max-width: 100%; }
+  .period select { min-width: 0; }
+  .heading { margin: 16px 0; display: grid; grid-template-columns: 1fr auto; }
+  .heading > form { grid-column: 2; grid-row: 1; }
+  .heading h1 { font-size: 32px; letter-spacing: -1px; }
+  .heading .btn { font-size: 13px; min-height: 40px; padding: 8px 12px; }
+  .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .metricbox { padding: 12px 14px; font-size: 13px; border-radius: 16px; }
+  .metricbox strong { font-size: 30px; margin-top: 2px; }
+  .subheading { margin: 20px 0 12px; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+  .subheading h2 { font-size: 22px; letter-spacing: -.7px; }
+  .riskpanel { padding: 2px 14px; border-radius: 18px; }
+  .riskrow { align-items: start; gap: 10px; padding: 12px 0; }
+  .riskrow span { font-size: 16px; }
+  .riskrow b { display: block; font-size: 15px; line-height: 1.25; }
+  .riskrow p { font-size: 13px; line-height: 1.35; }
+  .trendpanel { padding: 16px; gap: 8px; }
+  .block.compactline { flex-direction: column; align-items: start; gap: 8px; padding: 16px; font-size: 14px; }
+  .board-track { grid-template-columns: 1fr; }
+  .display-xl { font-size: 34px; }
+  .board-column { padding: 16px; }
+  .footer-in { font-size: 12px; padding-block: 14px; }
+}
+
+@media(max-width: 1080px) {
+  .table-wrap .t.cards, .cards tbody { display: block; min-width: 0; }
+  .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cards tbody tr { display: grid; gap: 6px; margin-bottom: 12px; padding: 16px; background: var(--surface); border-radius: 18px; }
+  .t.cards tbody td { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 0; padding: 0; align-items: baseline; text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+  .cards td::before { content: attr(data-label); margin-right: auto; color: var(--muted); font: 14px var(--sans); }
+  .t.cards td:first-child { font-size: 17px; font-weight: 500; }
+  .cards td:first-child::before { display: none; }
+  .contributors.cards tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+  .contributors.cards tr td:first-child { grid-column: 1/-1; }
+  .contributors.cards .bar { display: none; }
+  .contributors.cards tr td { font-size: 14px; }
+}

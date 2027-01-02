@@ -86,8 +86,8 @@ func fakeT1(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	return srv, &hits429
 }
 
-func newClient(t *testing.T, url, token string) *T1Code {
-	c, err := NewT1Code(url+"/", "group/app", token, nil)
+func newClient(t *testing.T, srv *httptest.Server, token string) *T1Code {
+	c, err := NewT1Code(srv.URL+"/", "group/app", token, srv.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func newClient(t *testing.T, url, token string) *T1Code {
 
 func TestFetchMergeRequests(t *testing.T) {
 	srv, hits := fakeT1(t)
-	c := newClient(t, srv.URL, "secret")
+	c := newClient(t, srv, "secret")
 	mrs, err := c.FetchMergeRequests(context.Background(), time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestFetchMoreThan500MergeRequests(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	mrs, err := newClient(t, srv.URL, "").FetchMergeRequests(context.Background(), time.Time{})
+	mrs, err := newClient(t, srv, "").FetchMergeRequests(context.Background(), time.Time{})
 	if err != nil || len(mrs) != 501 || notes.Load() != 501 {
 		t.Fatalf("MR=%d notes=%d err=%v", len(mrs), notes.Load(), err)
 	}
@@ -163,7 +163,7 @@ func TestFetchMoreThan500MergeRequests(t *testing.T) {
 
 func TestFetchIssuesAndAssign(t *testing.T) {
 	srv, _ := fakeT1(t)
-	c := newClient(t, srv.URL, "secret")
+	c := newClient(t, srv, "secret")
 	issues, err := c.FetchIssues(context.Background(), time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestFetchIssuesAndAssign(t *testing.T) {
 
 func TestUnauthorized(t *testing.T) {
 	srv, _ := fakeT1(t)
-	c := newClient(t, srv.URL, "wrong")
+	c := newClient(t, srv, "wrong")
 	_, err := c.FetchIssues(context.Background(), time.Time{})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnauthorized {
@@ -197,11 +197,103 @@ func TestServerDown(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srv.Close()
-	c := newClient(t, srv.URL, "x")
+	c := newClient(t, srv, "x")
 	if _, err := c.FetchIssues(context.Background(), time.Time{}); err == nil {
 		t.Fatal("ожидалась ошибка при 502")
 	}
 	if _, err := NewT1Code("", "1", "x", nil); err == nil {
 		t.Fatal("пустой адрес должен отклоняться")
+	}
+}
+
+func TestTokenTransport(t *testing.T) {
+	for _, base := range []string{"http://example.org", "http://192.168.1.1", "https://user:pass@example.org", "https://example.org/?token=x"} {
+		if _, err := NewT1Code(base, "123", "secret", nil); err == nil {
+			t.Errorf("unexpected token destination %q", base)
+		}
+	}
+	for _, base := range []string{"https://example.org", "http://127.0.0.1", "http://[::1]"} {
+		if _, err := NewT1Code(base, "123", "secret", nil); err != nil {
+			t.Errorf("%s: %v", base, err)
+		}
+	}
+}
+
+func TestTokenRedirectWithCustomClient(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("redirect reached another origin")
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv, "secret").FetchIssues(context.Background(), time.Time{})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusFound {
+		t.Fatalf("redirect error: %v", err)
+	}
+}
+
+func TestInvalidNextPage(t *testing.T) {
+	for _, next := range []string{"1", "0", "invalid"} {
+		t.Run(next, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("X-Next-Page", next)
+				}
+				fmt.Fprint(w, "[]")
+			}))
+			defer srv.Close()
+			_, err := newClient(t, srv, "").FetchIssues(context.Background(), time.Time{})
+			if err == nil || calls.Load() != 1 {
+				t.Fatalf("calls=%d err=%v", calls.Load(), err)
+			}
+		})
+	}
+}
+
+func TestT1PullDetailsAndReviewers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/merge_requests"):
+			fmt.Fprint(w, `[{"iid":8,"title":"open","state":"opened","source_branch":"fix","target_branch":"main","created_at":"2026-01-01T00:00:00Z","author":{"username":"sam"}}]`)
+		case strings.HasSuffix(r.URL.Path, "/notes"):
+			fmt.Fprint(w, `[{"body":"hello","author":{"username":"alice"},"created_at":"2026-01-01T01:00:00Z"},{"type":"DiffNote","author":{"username":"alice"},"created_at":"2026-01-01T03:00:00Z"}]`)
+		case strings.HasSuffix(r.URL.Path, "/diffs"):
+			fmt.Fprint(w, `[{"new_path":"src/foo.go","diff":"+a\n-b\n"}]`)
+		case strings.HasSuffix(r.URL.Path, "/commits"):
+			fmt.Fprint(w, `[{"id":"abc"}]`)
+		case strings.HasSuffix(r.URL.Path, "/users"):
+			fmt.Fprint(w, `[{"id":4,"username":"alice","state":"active"}]`)
+		case strings.HasSuffix(r.URL.Path, "/merge_requests/8"):
+			if r.Method == "PUT" {
+				var body struct {
+					Reviewers []int `json:"reviewer_ids"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Reviewers) != 1 || body.Reviewers[0] != 4 {
+					t.Error("invalid reviewers")
+				}
+				fmt.Fprint(w, `{"iid":8,"reviewers":[{"username":"alice"}]}`)
+			} else {
+				fmt.Fprint(w, `{"iid":8,"reviewers":[]}`)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := newClient(t, srv, "mock")
+	items, err := c.FetchMergeRequests(t.Context(), time.Time{})
+	if err != nil || len(items) != 1 {
+		t.Fatal(err)
+	}
+	d := items[0].Details
+	if !d.FilesOK || d.Source != "fix" || len(d.Changes) != 1 || d.Changes[0].Additions != 1 || len(d.Events) != 1 || d.Events[0].At.Hour() != 3 {
+		t.Fatalf("%+v", d)
+	}
+	if err = c.Assign(t.Context(), 8, nil, []string{"alice"}); err != nil {
+		t.Fatal(err)
 	}
 }

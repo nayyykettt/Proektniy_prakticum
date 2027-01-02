@@ -25,28 +25,30 @@ const (
 	SyncNever   = "never"
 	SyncRunning = "running"
 	SyncOK      = "ok"
-	SyncPartial = "partial" // Git загружен, провайдер вернул ошибку
+	SyncPartial = "partial" // достигнут лимит истории или недоступен провайдер
 	SyncFailed  = "failed"
 )
 
 // Project — анализируемый репозиторий.
 type Project struct {
-	ID                int64      `json:"id"`
-	OwnerID           int64      `json:"-"` // владелец; 0 — проект без владельца (создан до учётных записей или по API-токену)
-	Name              string     `json:"name"`
-	RepoURL           string     `json:"repo_url"`
-	Branch            string     `json:"branch"`
-	Provider          string     `json:"provider"`
-	ProviderURL       string     `json:"provider_url,omitempty"`
-	ProviderProjectID string     `json:"provider_project_id,omitempty"`
-	TokenEnc          []byte     `json:"-"` // никогда не сериализуется
-	HasToken          bool       `json:"has_token"`
-	SourceLocked      bool       `json:"source_locked"` // импортированные данные закрепляют источник
-	LastSyncedSHA     string     `json:"last_synced_sha,omitempty"`
-	SyncStatus        string     `json:"sync_status"`
-	SyncError         string     `json:"sync_error,omitempty"`
-	LastSyncAt        *time.Time `json:"last_sync_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
+	BoardColors, ReviewMessages map[string]string `json:"-"`
+	ID                          int64             `json:"id"`
+	OwnerID                     int64             `json:"-"` // владелец; 0 — проект без владельца (создан до учётных записей или по API-токену)
+	Name                        string            `json:"name"`
+	RepoURL                     string            `json:"repo_url"`
+	Branch                      string            `json:"branch"`
+	Provider                    string            `json:"provider"`
+	ProviderURL                 string            `json:"provider_url,omitempty"`
+	ProviderProjectID           string            `json:"provider_project_id,omitempty"`
+	TokenEnc                    []byte            `json:"-"` // никогда не сериализуется
+	HasToken                    bool              `json:"has_token"`
+	SourceLocked                bool              `json:"source_locked"` // импортированные данные закрепляют источник
+	LastSyncedSHA               string            `json:"last_synced_sha,omitempty"`
+	SyncStatus                  string            `json:"sync_status"`
+	SyncError                   string            `json:"sync_error,omitempty"`
+	LastSyncAt                  *time.Time        `json:"last_sync_at,omitempty"`
+	CreatedAt                   time.Time         `json:"created_at"`
+	ScoringPolicy               string            `json:"-"` // JSON политики проекта, пустая строка — общая политика
 }
 
 // User — учётная запись. Пользователь видит и изменяет только свои проекты.
@@ -66,15 +68,19 @@ type Author struct {
 
 // FileChange — изменение одного файла в коммите.
 type FileChange struct {
-	Path      string `json:"path"`
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-	IsTest    bool   `json:"is_test"`
-	Excluded  bool   `json:"excluded"` // vendor, lock-файлы, сгенерированный код
+	PreviousPath string `json:"previous_path,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Binary       bool   `json:"binary,omitempty"`
+	Path         string `json:"path"`
+	Additions    int    `json:"additions"`
+	Deletions    int    `json:"deletions"`
+	IsTest       bool   `json:"is_test"`
+	Excluded     bool   `json:"excluded"` // vendor, lock-файлы, сгенерированный код
 }
 
 // Commit — коммит; Additions/Deletions считаются только по неисключённым файлам.
 type Commit struct {
+	RefreshPaths bool         `json:"-"`
 	SHA          string       `json:"sha"`
 	ProjectID    int64        `json:"-"`
 	AuthorID     int64        `json:"author_id"`
@@ -97,6 +103,7 @@ func (c Commit) LocalTime() time.Time {
 
 // MergeRequest — merge request из Т1 Код.
 type MergeRequest struct {
+	Details       *Pull      `json:"-"`
 	ProjectID     int64      `json:"-"`
 	IID           int        `json:"iid"`
 	Title         string     `json:"title"`
@@ -186,10 +193,20 @@ func (p Period) Previous() Period {
 	return Period{From: p.From.Add(-d), To: p.From}
 }
 
+// FileTotal сохраняет вклад до начала окна детальных данных.
+type FileTotal struct {
+	Path     string
+	AuthorID int64
+	Lines    int
+}
+
 // Dataset — все данные проекта, нужные для расчёта метрик.
 type Dataset struct {
-	Authors       map[int64]Author
-	Commits       []Commit // по возрастанию AuthoredAt
-	MergeRequests []MergeRequest
-	Issues        []Issue
+	Authors        map[int64]Author
+	EarlierChanges []FileTotal
+	Commits        []Commit // по возрастанию AuthoredAt
+	MergeRequests  []MergeRequest
+	Issues         []Issue
+	BoardAwards    []BoardAward
+	Delivery       DeliveryData
 }

@@ -1,0 +1,105 @@
+/* Board geometry for folded, open-fold and ultrawide layouts.
+   Keep board scrolling local and leave card/column actions and colors intact. */
+@media (max-width: 460px) {
+  main.page:has(> .board-header) .board-scroll {
+    max-inline-size: 100%;
+  }
+  .page .board-scroll .board-column {
+    flex: 0 0 auto;
+    width: min(300px, max(240px, calc(100vw - 76px)));
+  }
+}
+
+@media (min-width: 600px) and (max-width: 760px) {
+  /* Two usable columns even at the narrow end of an open foldable. */
+  .page .board-scroll .board-track {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .page .board-scroll .board-column {
+    width: min(288px, calc((100vw - 2 * var(--gutter) - 24px) / 2));
+    flex: 0 0 auto;
+  }
+  /* Keep part of the board visible behind the existing modal drawer. */
+  details[data-board-dialog][data-board-overlay="drawer"] > .board-form {
+    width: min(520px, calc(100% - 24px));
+  }
+}
+
+/* The wide workspace itself comes from responsive-shell.css. Expand lanes
+   rather than inventing duplicate cards or changing drag-and-drop order.
+   Four or more lanes fill the workspace; fewer are capped to avoid an
+   oversized mostly empty lane. */
+@media (min-width: 1800px) {
+  main.page:has(> .board-header) {
+    --board-wide-lane: 420px;
+    --board-wide-gap: 20px;
+  }
+
+  main.page:has(> .board-header) .board-scroll {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+  }
+
+  main.page:has(> .board-header) .board-scroll .board-track {
+    display: flex;
+    gap: var(--board-wide-gap);
+    width: max-content;
+    min-width: 100%;
+    justify-content: flex-start;
+    align-items: stretch;
+  }
+
+  main.page:has(> .board-header) .board-scroll .board-column {
+    flex: 1 0 288px;
+    width: 288px;
+    min-width: 288px;
+    max-width: var(--board-wide-lane);
+    padding: 20px;
+  }
+
+  /* Grow the existing four-or-more lanes to occupy all available space.
+     Keep the min-width so extra lanes still scroll instead of collapsing. */
+  main.page:has(> .board-header) .board-track:has(> .board-column:nth-child(4)) > .board-column {
+    max-width: none;
+  }
+
+  /* One lane is still a normal column, not a viewport-width card. */
+  main.page:has(> .board-header) .board-track:not(:has(> .board-column:nth-child(2))) > .board-column {
+    max-width: 420px;
+  }
+
+  /* Wide card surfaces fill the lane but long text stays legible. */
+  main.page:has(> .board-header) .board-card-title,
+  main.page:has(> .board-header) .board-card-preview {
+    max-inline-size: 75ch;
+  }
+
+  main.page:has(> .board-header) .board-column-head {
+    padding-inline-end: 44px;
+  }
+
+  main.page:has(> .board-header) .board-column-menu > summary {
+    inset: 20px 20px auto auto;
+  }
+}
+
+@media (min-width: 2500px) {
+  main.page:has(> .board-header) {
+    --board-wide-lane: 600px;
+    --board-wide-gap: 24px;
+  }
+}
+
+@media (min-width: 3000px) {
+  main.page:has(> .board-header) {
+    --board-wide-lane: 720px;
+  }
+}
+
+@media (min-width: 4800px) {
+  main.page:has(> .board-header) {
+    --board-wide-lane: 900px;
+    --board-wide-gap: 28px;
+  }
+}

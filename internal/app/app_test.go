@@ -36,7 +36,7 @@ func (f *fakeProvider) AssignIssue(_ context.Context, iid int, login string) err
 	return nil
 }
 
-func newApp(t *testing.T, allowLocal bool) *App {
+func newApp(t testing.TB, allowLocal bool) *App {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := &config.Config{DataDir: dir, ReposDir: filepath.Join(dir, "repos"), AllowLocalRepos: allowLocal,
@@ -211,5 +211,55 @@ func TestParsePeriod(t *testing.T) {
 	p, _ = ParsePeriod("", "", now)
 	if p.To.Day() != 30 || p.To.Sub(p.From) != 30*24*time.Hour {
 		t.Fatalf("период по умолчанию: %+v", p)
+	}
+}
+
+func TestLegacyQualityScale(t *testing.T) {
+	a := newApp(t, true)
+	ctx := context.Background()
+	p, err := a.CreateProject(ctx, 0, ProjectInput{Name: "archive", RepoURL: testutil.NewRepo(t).Dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const payload = `{"quality":{"points":24,"maximum":30,"factors":[{"weight":15,"value":80},{"weight":10,"value":90},{"weight":5,"value":60}]}}`
+	r := domain.StoredReport{ProjectID: p.ID, Trigger: "manual", From: time.Now().AddDate(0, 0, -1), To: time.Now(), Payload: []byte(payload)}
+	if err := a.Store.SaveReport(ctx, &r); err != nil {
+		t.Fatal(err)
+	}
+	d, stored, err := a.LoadReport(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Quality == nil || d.Quality.Points != 80 || d.Quality.Maximum != 100 || string(stored.Payload) != payload {
+		t.Fatalf("архивная оценка: %+v", d.Quality)
+	}
+}
+
+func TestProjectTokenDestination(t *testing.T) {
+	const repo = "https://git.example/repo"
+	for _, tc := range []struct{ provider, want string }{
+		{"", "secret"}, {"https://git.example/api", "secret"},
+		{"https://other.example", ""}, {"https://git.example:8443", ""}, {"http://git.example", ""},
+	} {
+		if gitToken(repo, tc.provider, "secret") != tc.want {
+			t.Errorf("unexpected token destination for %q", tc.provider)
+		}
+	}
+	a := newApp(t, true)
+	in := ProjectInput{Name: "project", RepoURL: repo, Token: "secret"}
+	p, err := a.CreateProject(t.Context(), 0, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Token = ""
+	in.Name = "renamed"
+	p, err = a.UpdateProject(t.Context(), p.ID, in)
+	if err != nil || !p.HasToken {
+		t.Fatalf("rename: %v", err)
+	}
+	in.RepoURL = "https://other.example/repo"
+	p, err = a.UpdateProject(t.Context(), p.ID, in)
+	if err != nil || p.HasToken {
+		t.Fatalf("token retained after source change: %v", err)
 	}
 }

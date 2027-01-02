@@ -1,0 +1,119 @@
+/* Journal only. Preserve the active forms and application behaviour while using
+   the field sizes and editing column from the delivery frames in Figma. */
+#work .filterbar,
+#work .filterbar > label.inline {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+#work .filterbar > label.inline > :is(select, input) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+#work .filterbar select[name="task"] {
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+}
+:is(#reviews, #releases) > .board-form {
+  align-self: start;
+  align-content: start;
+  min-width: 0;
+  width: 100%;
+  max-width: 600px;
+  gap: 14px;
+  padding: 20px 22px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+:is(#reviews, #releases) > .board-form .field {
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+:is(#reviews, #releases) > .board-form .field > :is(input, select) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 500 15px/1.4 var(--sans);
+}
+:is(#reviews, #releases) > .board-form .field > :is(input, select):focus-visible {
+  border-color: var(--accent-deep);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+:is(#reviews, #releases) > .board-form > .row-actions {
+  border-block-start: 1px solid var(--line);
+  width: 100%;
+  padding-block-start: 12px;
+}
+@media (min-width: 1100px) {
+  :is(#reviews, #releases).panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(370px, 600px);
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+    gap: 12px 24px;
+  }
+  :is(#reviews, #releases) > :is(h2, .note, .table-wrap) { grid-column: 1; min-width: 0; }
+  :is(#reviews, #releases) > .board-form { grid-column: 2; grid-row: 1 / 4; }
+}
+@media (max-width: 650px) {
+  #work .filterbar:has(select[name="task"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  #work .filterbar:has(select[name="task"]) label.inline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  #work .filterbar select[name="task"] { inline-size: 100%; }
+  #work .filterbar:has(select[name="task"]) button { justify-self: start; }
+  :is(#reviews, #releases) > .board-form {
+    padding: 16px;
+  }
+  :is(#reviews, #releases) .board-form .field > :is(input, select) { font-size: 16px; }
+}
+/* The work interval remains the existing inline form, not a second modal. */
+#work > form.filterbar[method="post"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  inline-size: 100%;
+  max-inline-size: 600px;
+  align-self: end;
+  margin-inline-start: auto;
+  padding: 20px 22px;
+  gap: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+#work > form.filterbar[method="post"] > label.inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+#work > form.filterbar[method="post"] :is(select, input:not([type="hidden"])) {
+  inline-size: 100%;
+  color: var(--ink);
+  font-size: 16px;
+}
+#work > form.filterbar[method="post"] button { justify-self: start; }
+@media (min-width: 651px) and (max-width: 1099px) {
+  :is(#reviews, #releases) > .board-form { margin-inline-start: auto; }
+}
+@media (max-width: 650px) {
+  #work > form.filterbar[method="post"] { padding: 16px; }
+}

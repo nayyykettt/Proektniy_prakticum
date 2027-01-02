@@ -1,0 +1,10 @@
+{{define "pageHead"}}
+<link rel="stylesheet" href="{{asset "pulls.css"}}">
+<script defer src="{{asset "reviews.js"}}"></script>
+{{end}}
+{{define "content"}}
+<div id="reviews" data-csrf="{{.CSRF}}">
+<h1 class="display-xl">Pull Requests</h1>
+<div id="flow" data-url="/api/projects/{{.ID}}/reviews"></div>
+</div>
+{{end}}

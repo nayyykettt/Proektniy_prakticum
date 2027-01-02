@@ -1,0 +1,94 @@
+{{define "pageHead"}}
+<link rel="stylesheet" href="{{asset "graph.css"}}">
+<script defer src="{{asset "d3-force.min.js"}}"></script>
+<script defer src="{{asset "graph-render.js"}}"></script>
+<script defer src="{{asset "graph.js"}}"></script>
+<link rel="stylesheet" href="{{asset "pulls.css"}}">
+<script defer src="{{asset "pulls.js"}}"></script>
+<script defer src="{{asset "reviews.js"}}"></script>
+{{end}}
+{{define "content"}}
+<div id="reviews" data-url="/api/projects/{{.Project.ID}}/pulls" data-csrf="{{.CSRF}}">
+<div class="review-heading">
+  <div><h1 class="display-xl">Граф PR</h1><p>Посмотрите, кто менял файлы запроса, и выберите ревьюера.</p></div>
+  <button id="pr-switch" class="btn" type="button" aria-controls="pr-board pr-graph-view">Очередь PR</button>
+</div>
+<nav class="review-views" aria-label="Граф PR">
+  <button type="button" aria-pressed="true" aria-controls="pr-graph-view">Граф PR</button>
+  <button type="button" aria-pressed="false" aria-controls="pr-graph-view">История файлов</button>
+  <button type="button" aria-pressed="false" aria-controls="pr-board">Pull Requests <span id="pr-count"></span></button>
+</nav>
+<section id="pr-board" aria-label="Очередь PR" hidden>
+<h2 class="pr-dock-heading" hidden>Очередь PR</h2>
+<div id="flow" data-url="/api/projects/{{.Project.ID}}/reviews"></div>
+<details id="pr-legacy"><summary>Анализ файлов, граф и метрики первого ревью</summary>
+<div class="pr-bar"><div><strong id="pr-update">Загрузка…</strong><div id="pr-notice" role="status"></div></div>
+<select id="pr-days" aria-label="Период статистики"><option value="7">7 дней</option><option value="30" selected>30 дней</option><option value="90">90 дней</option><option value="365">365 дней</option></select>
+<button class="btn btn-outline" id="pr-config">Настроить</button>
+<button class="btn btn-accent" id="pr-sync">Обновить PR</button></div>
+<div id="pr-stats"></div><p id="pr-period"></p>
+<details id="pr-load"><summary>Нагрузка ревьюеров</summary><div></div></details>
+<form id="pr-filters">
+<input name="q" type="search" placeholder="Номер, название, автор или путь" aria-label="Поиск PR">
+<select name="queue" aria-label="Очередь"><option value="pending">Ждут первого ревью</option><option value="active">Активные</option><option value="late">Просроченные</option><option value="free">Без ревьюера</option><option value="">Все PR</option></select>
+<select name="order" aria-label="Сортировка"><option value="old">Сначала старые</option><option value="new">Сначала новые</option><option value="time">По ожиданию</option><option value="files">По числу файлов</option><option value="size">По объёму</option></select>
+<button type="button" class="btn btn-outline" id="pr-more">Фильтры</button>
+<button class="btn btn-outline" type="reset">Сбросить</button>
+<div hidden id="pr-extra">
+<select name="status" aria-label="Статус"></select><select name="author" aria-label="Автор"></select><select name="reviewer" aria-label="Ревьюер"></select>
+<input name="branch" placeholder="Ветка" aria-label="Ветка">
+<label>С <input type="date" name="from"></label><label>По <input type="date" name="to"></label>
+</div>
+</form>
+<h2 id="pr-heading"></h2><div id="pr-list"></div>
+</details>
+</section>
+<dialog id="pr-detail" aria-labelledby="pr-title">
+<div class="pr-dialog-header"><h2 id="pr-title"></h2><button class="btn btn-outline" id="pr-close">Закрыть</button></div>
+<div id="pr-content"></div>
+</dialog>
+</div>
+<section id="pr-graph-view" class="graph tree-view" data-name="{{.Project.Name}}" data-endpoint="/api/projects/{{.Project.ID}}/graph">
+<div class="graph-frame">
+<div class="graph-main">
+<div class="graph-toolbar">
+  <h2>Связи по файлам</h2>
+  <select id="pr-picker" aria-label="Выбор запроса или структуры репозитория"><option value="">Структура репозитория</option></select>
+  <button id="graph-options" type="button" aria-expanded="false" aria-controls="graphFilters">Фильтры</button>
+</div>
+<form id="graphFilters" hidden>
+<input type="hidden" name="view" value="tree">
+<label class="field history-only">Разработчик<select name="author" aria-label="Разработчик"><option value="">Автовыбор</option></select></label>
+<label class="field history-only">С<input type="date" name="from" required value="{{.Filter.From}}"></label>
+<label class="field history-only">По<input type="date" name="to" required value="{{.Filter.To}}"></label>
+<label class="field"><span id="graph-limit">Файлов на странице</span><select name="limit"><option>30</option><option selected>100</option><option>200</option><option>300</option></select></label>
+<button class="btn btn-accent">Применить</button>
+<div class="graph-tools">
+<div class="graph-modes history-only" role="group" aria-label="Показать файлы">
+<label><input type="radio" name="mode" value="all" checked>Все файлы</label>
+<label><input type="radio" name="mode" value="shared">Общие</label>
+<label><input type="radio" name="mode" value="solo">Только свои</label>
+</div>
+<label class="field graph-grouping"><select id="grouping" aria-label="Группировка файлов">
+<option value="folder">По папкам</option>
+<option value="top">По верхнему уровню</option>
+<option value="off">Без группировки</option>
+</select></label>
+<label class="field"><input type="search" name="q" placeholder="Поиск по пути или автору" aria-label="Поиск по пути или автору"></label>
+</div>
+</form>
+<div class="graph-stage">
+<canvas aria-label="Связи разработчиков и файлов. Выбрать узел можно также в списке рядом."></canvas>
+<div class="graph-key">
+  <span class="graph-center">Проект</span><span class="graph-person-key" hidden>Разработчик</span><span class="graph-recommended-key" hidden>Рекомендация</span><span class="graph-folder-key">Папка</span><span class="graph-file-key">Файл</span><span class="graph-edge-key">Изменение файла</span>
+</div>
+<div class="graph-status" role="status">Загружаем данные PR…</div>
+</div>
+<div class="graph-zoom"><span>Масштаб</span><button aria-label="Уменьшить">−</button><button aria-label="Вписать граф">100%</button><button aria-label="Увеличить">+</button></div>
+</div>
+<aside aria-label="Подробности графа" aria-live="polite"></aside>
+</div>
+<p class="graph-note tree-only">Показаны файлы последнего синхронизированного коммита. Выберите папку для приближения или файл для просмотра содержимого.</p>
+<p class="graph-note history-only">Нажмите на папку, чтобы приблизить её ветку. Чем крупнее файл на графе, тем больше коммитов его затронули. Толщина ветки до папки показывает число видимых файлов, а линии до файла — число коммитов автора. Общие файлы показывают пересечение работы и сами по себе не доказывают сотрудничество.</p>
+</section>
+{{end}}

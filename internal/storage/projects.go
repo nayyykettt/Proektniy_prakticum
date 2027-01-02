@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,19 +15,30 @@ import (
 const sourceLockedSQL = `(last_synced_sha <> ''
 	OR EXISTS (SELECT 1 FROM commits WHERE project_id=projects.id)
 	OR EXISTS (SELECT 1 FROM merge_requests WHERE project_id=projects.id)
+ OR EXISTS (SELECT 1 FROM pull_cache WHERE project_id=projects.id)
 	OR EXISTS (SELECT 1 FROM issues WHERE project_id=projects.id))`
 
 const projectCols = `id, owner_id, name, repo_url, branch, provider, provider_url, provider_project_id,
-	token_enc, last_synced_sha, sync_status, sync_error, last_sync_at, created_at, ` + sourceLockedSQL
+	token_enc, last_synced_sha, sync_status, sync_error, last_sync_at, created_at, scoring_policy, board_colors, review_messages, ` + sourceLockedSQL
 
 func scanProject(row interface{ Scan(...any) error }) (domain.Project, error) {
 	var p domain.Project
 	var lastSync, owner sql.NullInt64
 	var created int64
+	var colors, messages string
 	err := row.Scan(&p.ID, &owner, &p.Name, &p.RepoURL, &p.Branch, &p.Provider, &p.ProviderURL,
-		&p.ProviderProjectID, &p.TokenEnc, &p.LastSyncedSHA, &p.SyncStatus, &p.SyncError, &lastSync, &created, &p.SourceLocked)
+		&p.ProviderProjectID, &p.TokenEnc, &p.LastSyncedSHA, &p.SyncStatus, &p.SyncError, &lastSync, &created, &p.ScoringPolicy, &colors, &messages, &p.SourceLocked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, domain.ErrNotFound
+	}
+	if err != nil {
+		return p, err
+	}
+	if err = json.Unmarshal([]byte(colors), &p.BoardColors); err != nil {
+		return p, err
+	}
+	if err = json.Unmarshal([]byte(messages), &p.ReviewMessages); err != nil {
+		return p, err
 	}
 	p.OwnerID = owner.Int64
 	p.LastSyncAt = fromNull(lastSync)
@@ -75,6 +87,37 @@ func (s *Store) UpdateProject(ctx context.Context, p *domain.Project) error {
 		return fmt.Errorf("%w: после импорта источник менять нельзя; создайте отдельный проект", domain.ErrConflict)
 	}
 	return nil
+}
+
+// SavePreferences updates one group without overwriting the other settings.
+func (s *Store) SavePreferences(ctx context.Context, id int64, group string, values map[string]string) error {
+	var query string
+	switch group {
+	case "colors":
+		query = "UPDATE projects SET board_colors=? WHERE id=?"
+	case "messages":
+		query = "UPDATE projects SET review_messages=? WHERE id=?"
+	default:
+		return errors.New("неизвестная группа настроек")
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, query, data, id)
+	if err != nil {
+		return err
+	}
+	return mustAffect(res)
+}
+
+// SaveScoringPolicy обновляет только правила оценки проекта.
+func (s *Store) SaveScoringPolicy(ctx context.Context, id int64, policy string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE projects SET scoring_policy=? WHERE id=?`, policy, id)
+	if err != nil {
+		return err
+	}
+	return mustAffect(res)
 }
 
 // GetProject возвращает проект по ID.

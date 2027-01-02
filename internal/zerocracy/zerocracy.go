@@ -22,6 +22,7 @@ const (
 	KindIssue      = "issue_closed"
 	KindCommit     = "commit_linked"
 	KindOverdue    = "overdue"
+	KindBoardTask  = "board_task_closed"
 )
 
 // KindTitles — подписи событий для UI и отчётов.
@@ -29,6 +30,7 @@ var KindTitles = map[string]string{
 	KindMRMerged: "Влитые MR", KindMRSmall: "Компактные MR", KindMRLarge: "Огромные MR",
 	KindMRNoReview: "MR без ревью", KindReview: "Ревью", KindIssue: "Закрытые задачи",
 	KindCommit: "Коммиты со ссылкой на задачу", KindOverdue: "Просроченные задачи",
+	KindBoardTask: "Закрытые задания на доске",
 }
 
 // Event — запись журнала: кто, когда, за что и сколько баллов.
@@ -108,6 +110,11 @@ func Evaluate(ds *domain.Dataset, p domain.Period, f metrics.Filter, pol Policy)
 				fmt.Sprintf("задача открыта %d дн. (SLA %d)", int(age.Hours()/24), pol.OverdueDays))
 		}
 	}
+	for _, award := range ds.BoardAwards {
+		if _, ok := ds.Authors[award.AuthorID]; ok && in(award.AuthorID) && p.Contains(award.ClosedAt) {
+			emit(award.AuthorID, award.ClosedAt, KindBoardTask, award.Points, fmt.Sprintf("Доска #%d", award.CardID), "Закрыто задание: "+award.Title)
+		}
+	}
 
 	perDay := map[string]int{}
 	for _, c := range ds.Commits {
@@ -156,6 +163,9 @@ func Evaluate(ds *domain.Dataset, p domain.Period, f metrics.Filter, pol Policy)
 		if res.Scores[i].Points != res.Scores[j].Points {
 			return res.Scores[i].Points > res.Scores[j].Points
 		}
+		if res.Scores[i].Name == res.Scores[j].Name {
+			return res.Scores[i].AuthorID < res.Scores[j].AuthorID
+		}
 		return res.Scores[i].Name < res.Scores[j].Name
 	})
 	return res
@@ -198,7 +208,7 @@ type Suggestion struct {
 const (
 	expertiseWeight = 0.6
 	loadWeight      = 0.4
-	activeWindow    = 90 * 24 * time.Hour
+	ActiveWindow    = 90 * 24 * time.Hour
 )
 
 // Suggest подбирает исполнителей для открытых неназначенных задач:
@@ -212,7 +222,7 @@ func Suggest(ds *domain.Dataset, now time.Time, f metrics.Filter, limit int) []S
 		affinity[aid][token] += w
 	}
 	for _, c := range ds.Commits {
-		if c.IsMerge || now.Sub(c.AuthoredAt) > activeWindow || (f != nil && !f[c.AuthorID]) {
+		if c.IsMerge || now.Sub(c.AuthoredAt) > ActiveWindow || (f != nil && !f[c.AuthorID]) {
 			continue
 		}
 		for _, fc := range c.Files {

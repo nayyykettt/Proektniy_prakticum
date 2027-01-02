@@ -1,0 +1,40 @@
+/* Only the guest error state of a personal contribution link (Figma 162). */
+.bare:has(> .contribution-link-error) {
+  display: block;
+  background: var(--bg);
+}
+:root[data-theme=dark] .bare:has(> .contribution-link-error) { background: var(--surface); }
+.contribution-link-error {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 96px 32px 48px;
+  color: var(--ink);
+}
+.contribution-link-error p { margin: 0; }
+.contribution-link-label { color: var(--accent-deep); font-size: 14px; font-weight: 500; }
+.contribution-link-error section { padding: 34px 32px 0; }
+.contribution-link-error h1 {
+  margin: 0 0 20px;
+  font-size: 44px;
+  line-height: 1.12;
+  letter-spacing: -.035em;
+  font-weight: 500;
+}
+.contribution-link-info { font-size: 15px; line-height: 1.5; color: var(--muted); }
+.contribution-link-note { margin: 24px 0; max-width: 72ch; color: #9b292e; }
+:root[data-theme=dark] .contribution-link-note { color: #ff9ba9; }
+.contribution-link-note span { font-size: 12px; font-weight: 600; }
+.contribution-link-note p { margin-top: 4px; font-size: 14px; line-height: 1.5; }
+.contribution-link-error .btn { font-size: 14px; padding: 8px 14px; }
+@media (max-width: 1023px) {
+  .contribution-link-error { padding: 86px 24px 32px; }
+  .contribution-link-error section { padding: 34px 22px 0; }
+  .contribution-link-error h1 { font-size: 36px; }
+}
+@media (max-width: 600px) {
+  .contribution-link-error { padding: 80px 16px 32px; }
+  .contribution-link-label { font-size: 12px; }
+  .contribution-link-error section { padding: 28px 16px 0; }
+  .contribution-link-error h1 { margin-bottom: 14px; font-size: 29px; }
+  .contribution-link-note { margin: 18px 0 24px; }
+}

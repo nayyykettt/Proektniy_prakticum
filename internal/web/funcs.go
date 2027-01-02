@@ -13,6 +13,31 @@ import (
 )
 
 var funcs = template.FuncMap{
+	"contains":   strings.Contains,
+	"sum":        func(a, b int) int { return a + b },
+	"difference": func(a, b int) int { return a - b },
+	"cardStatus": func(c domain.BoardCard, column domain.BoardColumn) string {
+		if c.Closed {
+			return "done"
+		}
+		if column.Label != "" {
+			return column.Label
+		}
+		name := strings.ToLower(strings.TrimSpace(column.Title))
+		if name == "готово" || name == "done" {
+			return "done"
+		}
+		if name == "в планах" || name == "к выполнению" {
+			return "planned"
+		}
+		if strings.Contains(name, "ревью") || strings.Contains(name, "review") || strings.Contains(name, "проверк") {
+			return "review"
+		}
+		if c.StartedAt != nil || name == "в работе" {
+			return "active"
+		}
+		return "planned"
+	},
 	"num":      report.Num,
 	"hours":    report.Hours,
 	"pct":      report.Pct,
@@ -138,9 +163,11 @@ func ago(t *time.Time) string {
 	case d < time.Minute:
 		return "только что"
 	case d < time.Hour:
-		return fmt.Sprintf("%d мин назад", int(d.Minutes()))
+		n := int(d.Minutes())
+		return fmt.Sprintf("%d %s назад", n, plural(n, "минуту", "минуты", "минут"))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("%d ч назад", int(d.Hours()))
+		n := int(d.Hours())
+		return fmt.Sprintf("%d %s назад", n, plural(n, "час", "часа", "часов"))
 	}
 	return t.Local().Format("02.01.2006 15:04")
 }

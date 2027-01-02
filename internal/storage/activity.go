@@ -12,6 +12,33 @@ import (
 
 const commitBatch = 500
 
+// UserCommitWeeks считает обычные коммиты сразу для всех проектов владельца.
+// Начало периода — понедельник в UTC, как и на графике в обзоре проекта.
+func (s *Store) UserCommitWeeks(ctx context.Context, ownerID int64, start time.Time, weeks int) (map[int64][]int, error) {
+	start = start.UTC()
+	rows, err := s.db.QueryContext(ctx, `SELECT c.project_id, (c.authored_at - ?) / 604800 AS week, COUNT(*)
+		FROM projects p JOIN commits c ON c.project_id = p.id
+		WHERE p.owner_id = ? AND c.is_merge = 0 AND c.authored_at >= ? AND c.authored_at < ?
+		GROUP BY c.project_id, week`, unix(start), ownerID, unix(start), unix(start.AddDate(0, 0, 7*weeks)))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64][]int)
+	for rows.Next() {
+		var id int64
+		var week, count int
+		if err := rows.Scan(&id, &week, &count); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = make([]int, weeks)
+		}
+		out[id][week] = count
+	}
+	return out, rows.Err()
+}
+
 // LastCommitDates возвращает даты последних обычных коммитов по авторам без ограничения периодом.
 func (s *Store) LastCommitDates(ctx context.Context, projectID int64) (map[int64]time.Time, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT author_id, MAX(authored_at) FROM commits
@@ -33,7 +60,16 @@ func (s *Store) LastCommitDates(ctx context.Context, projectID int64) (map[int64
 
 // KnownSHAs возвращает множество уже загруженных коммитов (для инкрементальной синхронизации).
 func (s *Store) KnownSHAs(ctx context.Context, projectID int64) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT sha FROM commits WHERE project_id=?`, projectID)
+	return s.commitIndex(ctx, projectID, false)
+}
+
+// SyncIndex возвращает false для старых SHA, требующих однократного обновления путей.
+func (s *Store) SyncIndex(ctx context.Context, projectID int64) (map[string]bool, error) {
+	return s.commitIndex(ctx, projectID, true)
+}
+
+func (s *Store) commitIndex(ctx context.Context, projectID int64, checkPaths bool) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT sha,paths_indexed FROM commits WHERE project_id=?`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -41,49 +77,80 @@ func (s *Store) KnownSHAs(ctx context.Context, projectID int64) (map[string]bool
 	out := make(map[string]bool)
 	for rows.Next() {
 		var sha string
-		if err := rows.Scan(&sha); err != nil {
+		var indexed bool
+		if err := rows.Scan(&sha, &indexed); err != nil {
 			return nil, err
 		}
-		out[sha] = true
+		out[sha] = !checkPaths || indexed
 	}
 	return out, rows.Err()
 }
 
 // SaveCommits сохраняет коммиты с файлами пачками; повторы игнорируются.
 func (s *Store) SaveCommits(ctx context.Context, projectID int64, commits []domain.Commit) error {
-	for start := 0; start < len(commits); start += commitBatch {
-		end := min(start+commitBatch, len(commits))
-		err := s.tx(ctx, func(tx *sql.Tx) error {
-			for i := start; i < end; i++ {
-				c := &commits[i]
-				id, err := resolveAuthor(ctx, tx, projectID, c.AuthorName, c.AuthorEmail, "")
-				if err != nil {
+	return s.SyncCommits(ctx, projectID, commits, nil)
+}
+
+// SyncCommits применяет смену истории атомарно. Удаляем только данные
+// коммитов, оставляя авторов, ручные назначения и архивные отчёты.
+func (s *Store) SyncCommits(ctx context.Context, projectID int64, commits []domain.Commit, unreachable map[string]bool) error {
+	if len(unreachable) > 0 {
+		return s.tx(ctx, func(tx *sql.Tx) error {
+			for sha := range unreachable {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM file_changes WHERE project_id=? AND sha=?`, projectID, sha); err != nil {
 					return err
 				}
-				c.AuthorID = id
-				res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits
-					(project_id, sha, author_id, authored_at, tz_offset, message, is_merge, additions, deletions, files_changed)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					projectID, c.SHA, id, unix(c.AuthoredAt), c.TZOffset, c.Message, boolInt(c.IsMerge),
-					c.Additions, c.Deletions, c.FilesChanged)
-				if err != nil {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM commits WHERE project_id=? AND sha=?`, projectID, sha); err != nil {
 					return err
-				}
-				if n, _ := res.RowsAffected(); n == 0 {
-					continue
-				}
-				for _, f := range c.Files {
-					if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO file_changes
-						(project_id, sha, path, additions, deletions, is_test, excluded) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-						projectID, c.SHA, f.Path, f.Additions, f.Deletions, boolInt(f.IsTest), boolInt(f.Excluded)); err != nil {
-						return err
-					}
 				}
 			}
-			return nil
+			return saveCommits(ctx, tx, projectID, commits)
 		})
-		if err != nil {
+	}
+	for start := 0; start < len(commits); start += commitBatch {
+		batch := commits[start:min(start+commitBatch, len(commits))]
+		if err := s.tx(ctx, func(tx *sql.Tx) error { return saveCommits(ctx, tx, projectID, batch) }); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+func saveCommits(ctx context.Context, tx *sql.Tx, projectID int64, commits []domain.Commit) error {
+	for i := range commits {
+		c := &commits[i]
+		if c.RefreshPaths {
+			// Не меняем авторов и ручные объединения при обновлении старого индекса.
+			if _, err := tx.ExecContext(ctx, `UPDATE commits SET paths_indexed=1, additions=?,deletions=?,files_changed=? WHERE project_id=? AND sha=?`, c.Additions, c.Deletions, c.FilesChanged, projectID, c.SHA); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM file_changes WHERE project_id=? AND sha=?`, projectID, c.SHA); err != nil {
+				return err
+			}
+		} else {
+			id, err := resolveAuthor(ctx, tx, projectID, c.AuthorName, c.AuthorEmail, "")
+			if err != nil {
+				return err
+			}
+			c.AuthorID = id
+			res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO commits
+					(project_id, sha, author_id, authored_at, tz_offset, message, is_merge, additions, deletions, files_changed,paths_indexed)
+ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,1)`,
+				projectID, c.SHA, id, unix(c.AuthoredAt), c.TZOffset, c.Message, boolInt(c.IsMerge),
+				c.Additions, c.Deletions, c.FilesChanged)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				continue
+			}
+		}
+		for _, f := range c.Files {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO file_changes
+						(project_id, sha, path, additions, deletions, is_test, excluded,previous_path,change_kind,binary_file) VALUES (?, ?, ?, ?, ?, ?, ?,?,?,?)`,
+				projectID, c.SHA, f.Path, f.Additions, f.Deletions, boolInt(f.IsTest), boolInt(f.Excluded), f.PreviousPath, f.Kind, f.Binary); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -168,6 +235,12 @@ func nonNil(s []string) []string {
 // LoadDataset загружает всю активность проекта до момента `to`.
 // История до начала периода нужна для владения кодом (bus factor) и rework.
 func (s *Store) LoadDataset(ctx context.Context, projectID int64, to time.Time) (*domain.Dataset, error) {
+	return s.LoadWindow(ctx, projectID, time.Time{}, to, false)
+}
+
+// LoadWindow ограничивает подробную историю Git. Для bus factor добавляем
+// суммы прошлых правок только по путям, которые встречаются в окне.
+func (s *Store) LoadWindow(ctx context.Context, projectID int64, from, to time.Time, ownership bool) (*domain.Dataset, error) {
 	ds := &domain.Dataset{Authors: map[int64]domain.Author{}}
 	authors, err := s.ListAuthors(ctx, projectID)
 	if err != nil {
@@ -176,8 +249,14 @@ func (s *Store) LoadDataset(ctx context.Context, projectID int64, to time.Time) 
 	for _, a := range authors {
 		ds.Authors[a.ID] = a
 	}
-	if ds.Commits, err = s.loadCommits(ctx, projectID, to); err != nil {
+	if ds.Commits, err = s.loadCommits(ctx, projectID, from, to); err != nil {
 		return nil, err
+	}
+	if ownership && !from.IsZero() {
+		ds.EarlierChanges, err = s.earlierChanges(ctx, projectID, from, ds.Commits)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if ds.MergeRequests, err = s.loadMRs(ctx, projectID, to); err != nil {
 		return nil, err
@@ -185,13 +264,61 @@ func (s *Store) LoadDataset(ctx context.Context, projectID int64, to time.Time) 
 	if ds.Issues, err = s.loadIssues(ctx, projectID, to); err != nil {
 		return nil, err
 	}
+	if ds.BoardAwards, err = s.ListBoardAwards(ctx, projectID, &to); err != nil {
+		return nil, err
+	}
 	return ds, nil
 }
 
-func (s *Store) loadCommits(ctx context.Context, projectID int64, to time.Time) ([]domain.Commit, error) {
+func (s *Store) earlierChanges(ctx context.Context, id int64, from time.Time, commits []domain.Commit) ([]domain.FileTotal, error) {
+	if len(commits) == 0 {
+		return nil, nil
+	}
+	var earlier bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM commits WHERE project_id=? AND authored_at<?)`, id, unix(from)).Scan(&earlier); err != nil {
+		return nil, err
+	}
+	if !earlier {
+		return nil, nil
+	}
+	paths := map[string]bool{}
+	for _, c := range commits {
+		for _, f := range c.Files {
+			if !f.Excluded {
+				paths[f.Path] = true
+			}
+		}
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	// Один обход ранних коммитов по времени и правок по SHA. Фильтруем
+	// агрегаты в Go, чтобы SQLite не повторяла обход для каждого пути.
+	rows, err := s.db.QueryContext(ctx, `SELECT f.path,c.author_id,sum(f.additions+f.deletions)
+        FROM commits c CROSS JOIN file_changes f USING(project_id,sha)
+        WHERE c.project_id=? AND c.authored_at<? AND c.is_merge=0 AND f.excluded=0
+        GROUP BY f.path,c.author_id`, id, unix(from))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var totals []domain.FileTotal
+	for rows.Next() {
+		var v domain.FileTotal
+		if err := rows.Scan(&v.Path, &v.AuthorID, &v.Lines); err != nil {
+			return nil, err
+		}
+		if paths[v.Path] {
+			totals = append(totals, v)
+		}
+	}
+	return totals, rows.Err()
+}
+
+func (s *Store) loadCommits(ctx context.Context, projectID int64, from, to time.Time) ([]domain.Commit, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT sha, author_id, authored_at, tz_offset, message, is_merge,
-		additions, deletions, files_changed FROM commits WHERE project_id=? AND authored_at < ? ORDER BY authored_at, sha`,
-		projectID, unix(to))
+		additions, deletions, files_changed FROM commits WHERE project_id=? AND authored_at >= ? AND authored_at < ? ORDER BY authored_at, sha`,
+		projectID, unix(from), unix(to))
 	if err != nil {
 		return nil, err
 	}
@@ -213,8 +340,10 @@ func (s *Store) loadCommits(ctx context.Context, projectID int64, to time.Time) 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	frows, err := s.db.QueryContext(ctx, `SELECT sha, path, additions, deletions, is_test, excluded
-		FROM file_changes WHERE project_id=? ORDER BY sha, path`, projectID)
+	frows, err := s.db.QueryContext(ctx, `SELECT f.sha, f.path, f.additions, f.deletions, f.is_test, f.excluded
+        FROM commits c JOIN file_changes f USING(project_id,sha)
+        WHERE c.project_id=? AND c.authored_at>=? AND c.authored_at<?
+        ORDER BY c.authored_at,c.sha,f.path`, projectID, unix(from), unix(to))
 	if err != nil {
 		return nil, err
 	}

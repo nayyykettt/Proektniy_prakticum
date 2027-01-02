@@ -13,7 +13,7 @@ import (
 // NewAuth создаёт аутентификацию из конфигурации приложения.
 func NewAuth(a *app.App) *httpx.Auth {
 	return &httpx.Auth{
-		Box: a.Box, Users: a.Store, APIToken: a.Cfg.APIToken, SecureCookie: a.Cfg.CookieSecure,
+		Box: a.Box, Users: a.Store, APIToken: a.Cfg.APIToken, SecureCookie: a.Cfg.CookieSecure, TrustLocalProxy: a.Cfg.TrustLocalProxy,
 	}
 }
 
@@ -33,5 +33,5 @@ func New(a *app.App, auth *httpx.Auth) (http.Handler, error) {
 		return nil, err
 	}
 	pages.Register(mux)
-	return httpx.Chain(mux, httpx.Logging(a.Log), httpx.SecurityHeaders, httpx.LimitBody(1<<20)), nil
+	return httpx.Chain(mux, httpx.Logging(a.Log), httpx.SecurityHeaders, http.NewCrossOriginProtection().Handler, httpx.LimitBody(1<<20)), nil
 }

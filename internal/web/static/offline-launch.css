@@ -1,0 +1,35 @@
+/* Critical styling for the anonymously cacheable launch document only. */
+#tp-launch[hidden] {display:none}
+:root[data-tp-launch=loading] {background:#ffffff}
+:root[data-tp-launch] #tp-launch {
+  display:grid;
+  place-items:center;
+  box-sizing:border-box;
+  position:fixed;
+  inset:0;
+  z-index:9999;
+  padding:0;
+  margin:0;
+  background:#ffffff;
+  color:#202326;
+  opacity:1;
+  transition:opacity 260ms cubic-bezier(.25,.55,.35,1);
+  overflow:hidden;
+}
+:root[data-tp-launch=ready] #tp-launch, :root[data-tp-launch=leaving] #tp-launch {pointer-events:none}
+:root[data-tp-launch=leaving] #tp-launch {opacity:0}
+#tp-launch > .tp-launch-art {display:block;width:min(88vw,352px,150vh);height:auto}
+@media (prefers-reduced-motion:reduce) {
+  :root[data-tp-launch] #tp-launch {transition:none}
+}
+
+/* Vector artwork matches the approved light launch animation. */
+.tp-packet {animation:tp-route 2.25s linear infinite}
+    .tp-tile {transform-origin:176px 72px;animation:tp-settle .52s cubic-bezier(.22,1,.36,1) both}
+    .tp-type {animation:tp-arrive .55s cubic-bezier(.22,1,.36,1) both}
+    .tp-eyes {transform-box:fill-box;transform-origin:center;animation:tp-wink 4s ease-in-out .72s infinite}
+    @keyframes tp-route {0%{stroke-dashoffset:16;opacity:0}8%{opacity:1}73%{opacity:1}83%,100%{stroke-dashoffset:-100;opacity:0}}
+    @keyframes tp-settle {from{transform:translateY(3px) scale(.964)}to{transform:none}}
+    @keyframes tp-arrive {from{opacity:.72;transform:translateY(3px)}to{opacity:1;transform:none}}
+    @keyframes tp-wink {0%,5%,100%{transform:scaleY(1)}2.5%{transform:scaleY(.2)}}
+    @media (prefers-reduced-motion:reduce){.tp-tile,.tp-type,.tp-eyes,.tp-packet{animation:none}.tp-packet{display:none}}

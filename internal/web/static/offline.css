@@ -1,0 +1,20 @@
+#offline-controls,.tp-project,.tp-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+#offline-controls {font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+#tp-panel summary,#tp-panel button,#tp-panel label {cursor:pointer}
+#tp-panel summary {font-weight:600;color:var(--ink);padding:10px 0}
+#tp-panel[open] {width:100%}
+#tp-panel section {display:grid;gap:14px;border-radius:22px;padding:clamp(12px,3vw,26px);background:var(--surface);color:var(--ink);grid-template-columns:minmax(0,1fr)}
+#tp-panel p {margin:0;color:var(--muted);max-width:85ch}
+#tp-panel fieldset {border:1px solid var(--line);border-radius:14px;min-width:0}
+#tp-panel input {width:18px;height:18px;vertical-align:middle;accent-color:var(--accent)}
+#tp-panel label {display:flex;align-items:center;gap:8px;min-height:40px}
+#tp-choices {max-height:210px;overflow:auto}
+#tp-panel select,.tp-project select {background:var(--bg);color:var(--ink);font:inherit;padding:9px 14px;border:1px solid var(--line);border-radius:18px;max-width:100%}
+#tp-panel button {white-space:normal;max-width:100%;height:auto;min-height:42px;justify-self:start}
+#tp-panel button:not(.btn) {background:none;color:var(--danger);border:none;text-decoration:underline}
+#tp-panel button:disabled {opacity:.65;cursor:default}
+#tp-panel [hidden],#offline-controls [hidden] {display:none}
+#tp-saved {display:grid;gap:8px}
+#tp-status {font-size:13px}
+.tp-project {margin-bottom:20px;color:var(--muted)}
+#offline-app {padding-bottom:calc(40px + env(safe-area-inset-bottom))}

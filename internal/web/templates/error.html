@@ -1,4 +1,18 @@
+{{define "pageHead"}}{{if .UnavailableContribution}}<link rel="stylesheet" href="{{asset "contribution-error.css"}}">{{end}}{{end}}
 {{define "content"}}
+{{if .UnavailableContribution}}
+<div class="contribution-link-error">
+  <p class="contribution-link-label">Ссылка недоступна</p>
+  <section aria-labelledby="contribution-link-title">
+    <h1 id="contribution-link-title">Не получилось</h1>
+    <p class="contribution-link-info">Личный вклад по этой ссылке недоступен.</p>
+    <div class="contribution-link-note"><span>Ошибка</span>
+      <p>Ссылка недействительна или истекла. Попросите владельца проекта прислать новую.</p>
+    </div>
+    <a class="btn btn-outline" href="/">← На главную</a>
+  </section>
+</div>
+{{else}}
 <section class="hero">
   <div class="hero-title">
     <div class="eyebrow">Ошибка</div>
@@ -7,4 +21,5 @@
   <p class="lead">Проверьте введённые данные и попробуйте снова.</p>
 </section>
 <p class="error-back"><a class="btn btn-outline" href="/">← К списку проектов</a></p>
+{{end}}
 {{end}}

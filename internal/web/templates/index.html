@@ -1,70 +1,89 @@
 {{define "content"}}
-<section class="hero">
-  <div class="hero-title">
-    <div class="eyebrow">Реестр · {{len .Projects}} {{plural (len .Projects) "репозиторий" "репозитория" "репозиториев"}}</div>
+<nav class="trail" aria-label="Путь"><a href="/projects" aria-current="page">Проекты</a></nav>
+<section class="catalog-heading">
+  <div>
     <h1 class="display-xl">Проекты</h1>
+    <p>Репозитории, за которыми вы следите. Данные о коммитах и ревью обновляются по расписанию.</p>
   </div>
-  <p class="lead">Ваши репозитории, по которым система сама собирает метрики. Другие пользователи их не видят. Синхронизация и еженедельные отчёты идут по расписанию.</p>
+  <a class="btn catalog-action" href="/projects/new">Добавить проект</a>
 </section>
+{{if .SectionName}}
+<p class="catalog-selection">{{if .Projects}}Выберите{{else}}Добавьте{{end}} проект, чтобы открыть раздел «{{.SectionName}}». <a href="/projects">Отменить</a></p>
+{{end}}
 
-{{if .Projects}}
-<section class="plist" aria-label="Список проектов">
-  <div class="plist-row plist-head" aria-hidden="true">
-    <span>№</span><span>Проект</span><span>Репозиторий</span><span>Т1 Код</span><span>Статус</span><span>Синхронизация</span><span></span>
+{{if .Invitations}}
+<section class="scoring-panel" aria-label="Приглашения к ревью">
+  <h2 class="display-m">Мои Code Review</h2>
+  <div class="row-actions">
+    {{range .Invitations}}
+      <a class="btn btn-outline" href="/projects/{{.ID}}/reviews">{{.Name}} <span aria-hidden="true">→</span></a>
+    {{end}}
   </div>
-  {{range $i, $p := .Projects}}
-  <div class="plist-row">
-    <span class="plist-num">{{idx2 $i}}</span>
-    <a class="plist-name" href="/projects/{{.ID}}">{{.Name}}</a>
-    <span class="mono plist-repo">{{.RepoURL}}{{with .Branch}} <span class="faint">@{{.}}</span>{{end}}</span>
-    <span class="plist-t1">{{if eq .Provider "t1code"}}подключён{{else}}<span class="faint">—</span>{{end}}</span>
-    <span class="plist-status">
-      {{if index $.Running .ID}}<span class="status running">{{template "syncIcon"}}Синхронизация…</span>
-      {{else}}<span class="status {{.SyncStatus}}"><span class="dot"></span>{{status .SyncStatus}}</span>{{end}}
-      {{with .SyncError}}<span class="plist-err">{{.}}</span>{{end}}
-    </span>
-    <span class="mono faint plist-ago">{{ago .LastSyncAt}}</span>
-    <form method="post" action="/projects/{{.ID}}/sync" class="plist-act">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="/">
-      <button class="btn btn-outline" {{if index $.Running .ID}}disabled{{end}}>Синхронизировать</button>
-    </form>
-  </div>
-  {{end}}
-</section>
-{{else}}
-<section class="empty">
-  <p class="empty-title">Пока нет проектов</p>
-  <p class="muted">Добавьте первый репозиторий ниже — система клонирует его, разберёт историю и построит дашборд.</p>
 </section>
 {{end}}
 
-<section class="split split-wide">
-  <div class="split-side">
-    <div class="eyebrow">Новый проект</div>
-    <h2 class="display-m">Добавить репозиторий</h2>
-    <p class="lead-s">Система клонирует репозиторий, разберёт историю и построит дашборд. Токен хранится в зашифрованном виде.</p>
-  </div>
-  <form method="post" action="/projects" class="form-grid">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label class="field">Название <input name="name" required maxlength="100" value="{{.Form.Name}}" placeholder="Backend сервиса оплаты"></label>
-    <label class="field">Адрес Git-репозитория <input class="mono" name="repo_url" required value="{{.Form.RepoURL}}" placeholder="https://code.example.ru/group/app.git"></label>
-    <label class="field">Ветка <input name="branch" value="{{.Form.Branch}}" placeholder="по умолчанию — основная"></label>
-    <label class="field">Токен доступа <input type="password" name="token" autocomplete="off" placeholder="для приватных репозиториев и Т1 Код"></label>
-    <fieldset class="span2 fieldset">
-      <legend>Интеграция с Т1 Код</legend>
-      <div class="form-grid form-grid-3">
-        <label class="field">Платформа
-          <select name="provider">
-            <option value="none" {{if ne .Form.Provider "t1code"}}selected{{end}}>Только Git</option>
-            <option value="t1code" {{if eq .Form.Provider "t1code"}}selected{{end}}>Т1 Код / Сфера.Код</option>
-          </select>
-        </label>
-        <label class="field">Адрес инстанса <input class="mono" name="provider_url" value="{{.Form.ProviderURL}}" placeholder="https://code.example.ru"></label>
-        <label class="field">ID или путь проекта <input class="mono" name="provider_project_id" value="{{.Form.ProviderProjectID}}" placeholder="42 или group/app"></label>
-      </div>
-      <p class="note">Совместимо с GitLab API v4: токену достаточно прав <span class="mono">read_api</span> и <span class="mono">read_repository</span>.</p>
-    </fieldset>
-    <div class="span2"><button class="btn btn-accent btn-lg">Добавить и синхронизировать <span aria-hidden="true">→</span></button></div>
-  </form>
+{{if .Projects}}
+<nav class="quick filters catalog-filters" data-filter=".project-card" aria-label="Фильтр проектов" hidden>
+  <button aria-pressed="true" data-tag="">Все проекты</button>
+  <button aria-pressed="false" data-tag="t1code">Т1 Код</button>
+  <button aria-pressed="false" data-tag="github">GitHub</button>
+  <button aria-pressed="false" data-tag="never">Без данных</button>
+</nav>
+<section class="project-grid" aria-label="Список проектов, {{len .Projects}} {{plural (len .Projects) "репозиторий" "репозитория" "репозиториев"}}">
+  {{range .Projects}}
+  <article class="project-card" data-tags="{{if eq .Platform "GitHub"}}github{{else if eq .Provider "t1code"}}t1code{{else}}git{{end}}{{if not .SourceLocked}} never{{end}}">
+    <a class="project-link" href="{{printf "/projects/%d%s" .ID $.Destination}}">
+      <span class="project-platform">{{.Platform}}</span>
+      <span class="project-open-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span>
+      <h2 title="{{.Name}}">{{.Name}}</h2>
+      <p title="{{.RepoURL}}"><span class="project-repository" title="{{.Repository}}">{{.Repository}}</span><span class="project-branch" title="{{if .Branch}}{{.Branch}}{{else}}Основная ветка{{end}}">{{if .Branch}}{{.Branch}}{{else}}Основная ветка{{end}}</span></p>
+      {{if .Weeks}}
+      <svg class="project-rhythm" viewBox="0 0 330 180" role="img" aria-label="Коммиты по неделям за последние 14 недель">
+        {{range .Weeks}}
+        <g transform="translate({{.X}} 0)">
+          <title>Неделя с {{date .Date}} · {{.Count}} {{plural .Count "коммит" "коммита" "коммитов"}}</title>
+          {{if .Count}}<path d="M0 180 V{{.Left}} L17 {{.Top}} V180 Z"/>{{else}}<rect y="178" width="17" height="2"/>{{end}}
+        </g>
+        {{end}}
+      </svg>
+      {{else if not .SourceLocked}}
+      <img class="project-rhythm" src="{{asset "project-rhythm.svg"}}" alt="">
+      {{else}}
+      <span class="project-inactive">Нет коммитов за последние 14 недель</span>
+      {{end}}
+    </a>
+    <div class="project-sync">
+      <span>
+        {{if .Running}}Синхронизация
+        {{else if eq .SyncStatus "failed"}}<span class="sync-err">Ошибка синхронизации</span>
+        {{else if eq .SyncStatus "partial"}}Частично · {{ago .LastSyncAt}}
+        {{else if not .SourceLocked}}Нет данных
+        {{else}}{{ago .LastSyncAt}}{{end}}
+      </span>
+      <form method="post" action="/projects/{{.ID}}/sync">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="back" value="/projects{{if $.Tab}}?section={{$.Tab}}{{end}}">
+        <button aria-label="Обновить проект {{.Name}}" {{if .Running}}disabled{{end}}>Обновить <span aria-hidden="true">→</span></button>
+      </form>
+    </div>
+    {{with .SyncError}}<p class="sync-err">{{.}}</p>{{end}}
+  </article>
+  {{end}}
+  <p hidden data-no-match role="status">Нет проектов по этому фильтру.</p>
 </section>
+{{else if not .Invitations}}
+<section class="catalog-empty">
+  <h2>Пока нет проектов</h2>
+  <a class="btn btn-accent" href="/projects/new">Добавить репозиторий</a>
+</section>
+{{end}}
+
+<section class="directions catalog-connect"><div>
+  <h2>Подключите репозиторий</h2>
+  <p>TeamPulse разберёт историю изменений, рассчитает показатели и сформирует первый отчёт.</p>
+  <nav aria-label="Управление проектами">
+    <a href="/projects/new">Добавить проект</a>
+    <a href="/projects?section=settings">Настройки</a>
+  </nav>
+</div></section>
 {{end}}

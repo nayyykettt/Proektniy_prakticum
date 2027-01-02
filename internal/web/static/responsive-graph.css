@@ -1,0 +1,127 @@
+/* Graph PR, history and Code Review share the existing controls/data.
+   Only the canvas and panel geometry adapt to the new screen families. */
+@media (min-width: 320px) and (max-width: 460px) {
+  main.page > #reviews .review-views > button { min-width: 0; max-width: 100%; }
+  main.page > .graph .graph-toolbar { min-width: 0; }
+  main.page > .graph #pr-picker { min-width: 0; }
+  main.page > .graph .graph-modes label { overflow-wrap: anywhere; }
+  main.page > .graph aside .review-action { max-width: 100%; white-space: normal; }
+  #pr-detail, #flow .flow-modal { --dialog-pad: 16px; --dialog-gap: 10px; }
+  #reviews .pr-dialog-header { gap: 10px; }
+  #reviews .pr-dialog-header h2 { min-width: 0; }
+  main.page > #reviews #pr-filters [type=search] { min-width: 0; flex-basis: 100%; }
+}
+
+/* The unfolded compact canvas and its original details panel fit side by side
+   where both have room. At 600–719px retain the regular single-column layout. */
+@media (min-width: 720px) and (max-width: 1000px) {
+  main.page > .graph .graph-frame,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-frame {
+    grid-template-columns: minmax(0,1.25fr) minmax(252px,1fr);
+    gap: 14px;
+  }
+  main.page > .graph :is(.graph-main,aside) { padding: 14px; }
+  main.page > .graph .graph-toolbar,
+  main.page > .graph.analyzing .graph-toolbar {
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 10px;
+  }
+  main.page > .graph .graph-toolbar h2 { grid-column: 1 / -1; font-size: 21px; }
+  main.page > .graph.analyzing #pr-picker { grid-column: 1 / -1; }
+  main.page > .graph aside h2 { font-size: 21px; }
+  main.page > .graph #graphFilters:not([hidden]) { grid-template-columns: minmax(0,1fr); padding: 10px; }
+  main.page > .graph .graph-tools .field { flex-basis: 100%; }
+  main.page > .graph .graph-modes { width: 100%; }
+  main.page > .graph .graph-modes label { padding: 6px 8px; font-size: 12px; }
+  main.page > .graph .graph-stage canvas,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-stage canvas {
+    height: clamp(380px,54vw,500px);
+  }
+  main.page > .graph .graph-key { gap: 8px 12px; padding-inline: 10px; }
+  main.page > .graph .graph-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  main.page > .graph .review-line { flex-wrap: wrap; min-width: 0; }
+  main.page > .graph .review-candidate { padding: 9px 10px; }
+  main.page > .graph aside .review-action { max-width: 100%; white-space: normal; }
+}
+
+/* Widen the working graph more than the readable inspector; the same uniform
+   canvas transform still positions nodes, edges, labels and pointer targets. */
+@media (min-width: 1800px) {
+  main.page > .graph .graph-frame,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-frame {
+    grid-template-columns: minmax(0,1fr) clamp(400px,30%,600px);
+    gap: 24px;
+  }
+  main.page > .graph .graph-stage canvas,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-stage canvas {
+    height: clamp(568px,calc(100dvh - 300px),1080px);
+  }
+  main.page > .graph .graph-toolbar { grid-template-columns: minmax(0,1fr) minmax(220px,360px) auto; }
+  main.page > .graph.analyzing .graph-toolbar { grid-template-columns: minmax(0,1fr) minmax(220px,360px); }
+  main.page > .graph aside .graph-preview pre { max-height: min(560px,50dvh); }
+  main.page > #reviews #flow > .flow-list > .pr-row {
+    grid-template-columns: minmax(0,2fr) minmax(150px,.8fr) minmax(226px,1.1fr) minmax(192px,.6fr);
+    gap: 20px;
+  }
+  main.page > #reviews #flow > .flow-list.flow-queue > .pr-row {
+    grid-template-columns: minmax(0,2fr) minmax(180px,.8fr) minmax(200px,.6fr);
+  }
+}
+@media (min-width: 2500px) {
+  main.page > .graph .graph-frame,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-frame {
+    grid-template-columns: minmax(0,1fr) clamp(500px,27%,720px);
+    gap: 28px;
+  }
+  main.page > .graph .graph-toolbar { grid-template-columns: minmax(0,1fr) minmax(280px,440px) auto; }
+  main.page > .graph.analyzing .graph-toolbar { grid-template-columns: minmax(0,1fr) minmax(280px,440px); }
+}
+@media (min-width: 3000px) {
+  main.page > .graph .graph-frame,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-frame {
+    grid-template-columns: minmax(0,1fr) clamp(560px,24%,840px);
+    gap: 32px;
+  }
+  main.page > .graph .graph-stage canvas,
+  main.page > .graph:not(.tree-view,.analyzing) .graph-stage canvas {
+    height: clamp(620px,calc(100dvh - 300px),1280px);
+  }
+}
+
+/* 32:9: show the one real PR queue as the third workspace (after graph and
+   inspector), not a cloned list. The generic reviews div contributes its
+   children to the grid; navigation/section/dialog semantics are unchanged.
+   The full queue tab disables this layout via pulls.js. */
+@media (min-width: 4800px) {
+  main.page:has(> #reviews[data-queue-dock]) {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) clamp(920px,24vw,1380px);
+    column-gap: 32px;
+    grid-auto-flow: row dense;
+    align-items: start;
+    align-content: start;
+  }
+  main.page:has(> #reviews[data-queue-dock]) > :is(.alert,.trail) { grid-column: 1 / -1; }
+  main.page > #reviews[data-queue-dock] { display: contents; }
+  main.page > #reviews[data-queue-dock] > :is(.review-heading,.review-views) { grid-column: 1 / -1; }
+  main.page > #reviews[data-queue-dock] > .review-heading { margin-top: 28px; }
+  main.page:has(> #reviews[data-queue-dock]) > .graph { grid-column: 1; grid-row: auto; }
+  main.page > #reviews[data-queue-dock] > #pr-board { grid-column: 2; min-width: 0; }
+  main.page > #reviews[data-queue-dock] .pr-dock-heading {
+    margin: 0 0 16px;
+    font-size: 24px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  main.page > #reviews[data-queue-dock] #flow > .flow-list > .pr-row {
+    grid-template-columns: minmax(0,2fr) minmax(122px,.8fr) minmax(150px,1fr) minmax(152px,.8fr);
+    gap: 12px;
+    padding: 16px;
+  }
+  main.page > #reviews[data-queue-dock] #flow > .flow-list.flow-queue > .pr-row {
+    grid-template-columns: minmax(0,2fr) minmax(140px,1fr) minmax(156px,.8fr);
+  }
+  main.page > #reviews[data-queue-dock] #pr-board #pr-list > .pr-row {
+    grid-template-columns: minmax(0,1.5fr) minmax(115px,1fr) minmax(130px,1fr) auto;
+  }
+}

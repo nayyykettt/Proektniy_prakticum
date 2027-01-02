@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,6 +19,39 @@ func newStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+func TestUserCommitWeeks(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+	for _, login := range []string{"alice", "bob"} {
+		user, err := s.CreateUser(ctx, login, "hash")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := domain.Project{Name: "demo", OwnerID: user.ID, RepoURL: "repo"}
+		if err := s.CreateProject(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveCommits(ctx, p.ID, []domain.Commit{
+			{SHA: "early", AuthoredAt: start.Add(-time.Second)},
+			{SHA: "start", AuthoredAt: start},
+			{SHA: "merge", AuthoredAt: start, IsMerge: true},
+			{SHA: "second", AuthoredAt: start.AddDate(0, 0, 7)},
+			{SHA: "last", AuthoredAt: start.AddDate(0, 0, 14).Add(-time.Second)},
+			{SHA: "late", AuthoredAt: start.AddDate(0, 0, 14)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.UserCommitWeeks(ctx, user.ID, start, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if counts := got[p.ID]; len(got) != 1 || len(counts) != 2 || counts[0] != 1 || counts[1] != 2 {
+			t.Fatalf("история коммитов %s: %v", login, got)
+		}
+	}
 }
 
 func TestProjectCRUD(t *testing.T) {
@@ -190,5 +224,97 @@ func TestTeamsAndReports(t *testing.T) {
 	full, err := s.GetReport(ctx, r.ID)
 	if err != nil || string(full.Payload) != `{}` {
 		t.Fatalf("report %+v %v", full, err)
+	}
+}
+
+func TestSQLiteLiteralPathAndProjectName(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "team#& metrics.db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var foreignKeys, trustedSchema int
+	if err := s.db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+		t.Fatalf("foreign_keys=%d, err=%v", foreignKeys, err)
+	}
+	if err := s.db.QueryRowContext(ctx, "PRAGMA trusted_schema").Scan(&trustedSchema); err != nil || trustedSchema != 0 {
+		t.Fatalf("trusted_schema=%d, err=%v", trustedSchema, err)
+	}
+	const name = "O'Connor — SELECT; team"
+	project := domain.Project{Name: name, RepoURL: "https://git.example.test/team"}
+	if err := s.CreateProject(ctx, &project); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetProject(ctx, project.ID)
+	if err != nil || got.Name != name {
+		t.Fatalf("project name=%q, err=%v", got.Name, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+		t.Fatalf("SQLite did not use the literal filename: %v", err)
+	}
+}
+
+func TestAmbiguousNamesAndManualAliases(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	p := domain.Project{Name: "team", RepoURL: "local"}
+	if err := s.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	commits := []domain.Commit{{SHA: "a", AuthorName: "Иван", AuthorEmail: "a@example.org"}, {SHA: "b", AuthorName: "Иван", AuthorEmail: "b@example.org"}}
+	if err := s.SaveCommits(ctx, p.ID, commits); err != nil {
+		t.Fatal(err)
+	}
+	if commits[0].AuthorID == commits[1].AuthorID {
+		t.Fatal("совпадение имени не доказывает совпадение адресов")
+	}
+	if err := s.SaveIssues(ctx, p.ID, []domain.Issue{{IID: 1, AssigneeName: "ИВАН", AssigneeLogin: "ivan"}}); err != nil {
+		t.Fatal(err)
+	}
+	people, err := s.ListAuthors(ctx, p.ID)
+	if err != nil || len(people) != 3 {
+		t.Fatalf("неоднозначный логин: %+v %v", people, err)
+	}
+	if err := s.MergeAuthors(ctx, p.ID, commits[0].AuthorID, commits[1].AuthorID); err != nil {
+		t.Fatal(err)
+	}
+	extra := []domain.Commit{{SHA: "new", AuthorName: "Другой псевдоним", AuthorEmail: "B@example.org"}}
+	if err := s.SaveCommits(ctx, p.ID, extra); err != nil || extra[0].AuthorID != commits[0].AuthorID {
+		t.Fatalf("ручное объединение потеряно: %+v %v", extra, err)
+	}
+}
+
+func TestDeletedIDsStayRetired(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	var last [3]int64
+	for range 2 {
+		p := domain.Project{Name: "demo", RepoURL: "https://example.org/repo"}
+		if err := s.CreateProject(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveCommits(ctx, p.ID, []domain.Commit{{SHA: "abc", AuthorName: "Tester", AuthorEmail: "test@example.org", AuthoredAt: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+		authors, err := s.ListAuthors(ctx, p.ID)
+		if err != nil || len(authors) != 1 {
+			t.Fatalf("authors: %v", err)
+		}
+		r := domain.StoredReport{ProjectID: p.ID, Payload: []byte("{}")}
+		if err := s.SaveReport(ctx, &r); err != nil {
+			t.Fatal(err)
+		}
+		ids := [3]int64{p.ID, authors[0].ID, r.ID}
+		for i, id := range ids {
+			if id <= last[i] {
+				t.Fatalf("reused IDs %v after %v", ids, last)
+			}
+		}
+		last = ids
+		if err := s.DeleteProject(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

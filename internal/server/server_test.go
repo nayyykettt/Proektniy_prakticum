@@ -94,7 +94,7 @@ func TestAPIFlow(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"commits":5`) {
 		t.Fatalf("metrics: %d %s", resp.StatusCode, body)
 	}
-	for _, path := range []string{"trends", "recommendations", "contribution", "assignments", "authors", "teams", "reports"} {
+	for _, path := range []string{"trends", "recommendations", "contribution", "assignments", "authors", "teams", "reports", "board", "delivery"} {
 		if resp, body := e.api(t, "GET", fmt.Sprintf("/api/projects/%d/%s", p.ID, path), ""); resp.StatusCode != http.StatusOK {
 			t.Errorf("%s: %d %s", path, resp.StatusCode, body)
 		}
@@ -121,6 +121,8 @@ func TestAPIFlow(t *testing.T) {
 		{"GET", "/api/projects/abc", "", 400},
 		{"GET", fmt.Sprintf("/api/projects/%d/metrics?from=2026-05-01&to=2026-01-01", p.ID), "", 400},
 		{"GET", fmt.Sprintf("/api/projects/%d/metrics?from=01.01.2026", p.ID), "", 400},
+		{"GET", fmt.Sprintf("/api/projects/%d/metrics?team=abc", p.ID), "", 400},
+		{"GET", fmt.Sprintf("/api/projects/%d/metrics?team=-1", p.ID), "", 400},
 		{"POST", "/api/projects", `{"name":"x","repo_url":"ftp://bad"}`, 400},
 		{"POST", "/api/projects", `{"name":`, 400},
 		{"POST", "/api/projects", `{"unknown":1}`, 400},
@@ -202,20 +204,33 @@ func TestRegistrationAndLogin(t *testing.T) {
 		t.Fatalf("API без токена: %d", resp.StatusCode)
 	}
 	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, _ = noRedirect.Get(e.srv.URL + "/")
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/login") {
-		t.Fatalf("страница без входа должна вести на /login: %d", resp.StatusCode)
+	u := e.newUser(t)
+	resp, home := u.get("/")
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/" || !strings.Contains(home, "Аналитика командной разработки") ||
+		!strings.Contains(home, `href="/login"`) || !strings.Contains(home, `href="/projects"`) || strings.Contains(home, `class="tabs"`) {
+		t.Fatalf("гостю должна открыться главная без меню проекта: %d %s", resp.StatusCode, resp.Request.URL)
 	}
 	if resp.Header.Get("Content-Security-Policy") == "" || resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Error("нет заголовков безопасности")
 	}
 
-	u := e.newUser(t)
+	for _, target := range []string{"/projects", "/projects/new", "/projects?section=team", "/projects/1/board?days=84&team=3", "/?section=reports"} {
+		resp, body := u.get(target)
+		if resp.Request.URL.Path != "/login" || resp.Request.URL.Query().Get("next") != target ||
+			!strings.Contains(body, `name="next" value="`+html.EscapeString(target)+`"`) {
+			t.Errorf("переход к %s должен сохранить адрес возврата: %s", target, resp.Request.URL)
+		}
+	}
 	for path, want := range map[string][]string{
-		"/login":    {"С возвращением", `href="/register"`, `name="login"`},
-		"/register": {"Новый аккаунт", `name="password_confirm"`, "Повторите пароль", `href="/login"`},
+		"/login":    {"С возвращением", `aria-current="page">Вход</a>`, `href="/register"`, `name="login"`},
+		"/register": {"Новый аккаунт", `aria-current="page">Регистрация</a>`, `name="password_confirm"`, "Повторите пароль", `href="/login"`},
 	} {
 		resp, body := u.get(path)
+		for _, unwanted := range []string{"<header", `class="tabs"`, "Разделы проекта", `class="theme"`, "menu-toggle"} {
+			if strings.Contains(body, unwanted) {
+				t.Errorf("на %s лишняя навигация: %q", path, unwanted)
+			}
+		}
 		for _, w := range want {
 			if resp.StatusCode != http.StatusOK || !strings.Contains(body, w) {
 				t.Errorf("%s: %d, нет %q", path, resp.StatusCode, w)
@@ -247,8 +262,8 @@ func TestRegistrationAndLogin(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || resp.Request.URL.Path != "/" || !strings.Contains(body, "Аккаунт создан") {
 		t.Fatalf("после регистрации ожидались проекты: %d %s", resp.StatusCode, resp.Request.URL)
 	}
-	if resp, _ := u.get("/"); resp.Request.URL.Path != "/" {
-		t.Fatal("регистрация должна открыть сессию")
+	if resp, page := u.get("/"); resp.Request.URL.Path != "/" || !strings.Contains(page, "Добавить репозиторий") {
+		t.Fatal("после регистрации на главной должны быть проекты")
 	}
 	u.post("/logout", url.Values{})
 	resp, body = u.post("/register", url.Values{"login": {"ALICE"}, "password": {"password-1"}, "password_confirm": {"password-1"}})
@@ -272,6 +287,9 @@ func TestRegistrationAndLogin(t *testing.T) {
 	// POST без CSRF отклоняется.
 	jarless := u.csrf
 	u.csrf = ""
+	if resp, _ := u.post("/logout", url.Values{}); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("logout without CSRF: %d", resp.StatusCode)
+	}
 	resp, _ = u.post("/projects", url.Values{"name": {"x"}, "repo_url": {e.repo}})
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("POST без CSRF должен отклоняться: %d", resp.StatusCode)
@@ -288,8 +306,28 @@ func TestRegistrationAndLogin(t *testing.T) {
 
 	// Выход завершает сессию.
 	u.post("/logout", url.Values{})
-	if resp, _ := u.get("/"); resp.Request.URL.Path != "/login" {
-		t.Fatal("после выхода страницы должны требовать вход")
+	if resp, _ := u.get("/projects"); resp.Request.URL.Path != "/login" {
+		t.Fatal("после выхода проекты должны требовать вход")
+	}
+	if resp, page := u.get("/"); resp.Request.URL.Path != "/" || !strings.Contains(page, `class="landing"`) || strings.Contains(page, "alice") {
+		t.Fatal("после выхода на главной не должно быть данных пользователя")
+	}
+}
+
+func TestNewProjectPage(t *testing.T) {
+	e := newEnv(t)
+	u := e.signup(t, "owner", "password-a")
+	resp, body := u.get("/projects/new")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="new-project"`) || !strings.Contains(body, `action="/projects"`) {
+		t.Fatalf("форма нового проекта: %d", resp.StatusCode)
+	}
+	resp, body = u.post("/projects", url.Values{
+		"name": {"Orbit"}, "repo_url": {e.repo}, "provider": {"t1code"}, "token": {"private-test-token"},
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, `value="Orbit"`) ||
+		!strings.Contains(body, `value="t1code" selected`) || !strings.Contains(body, "укажите адрес инстанса") ||
+		strings.Contains(body, "private-test-token") {
+		t.Errorf("при ошибке должны сохраниться поля проекта, кроме токена, статус %d", resp.StatusCode)
 	}
 }
 
@@ -374,9 +412,12 @@ func TestPagesRender(t *testing.T) {
 	rep, _ := e.app.GenerateReport(context.Background(), p.ID, app.DefaultPeriod(30, time.Now()), 0, "manual")
 
 	pages := map[string]string{
-		"/":                  "pages",
-		"/projects/1":        "Коммиты по неделям",
-		"/projects/1?days=7": "Выводы",
+		"/":                                 "pages",
+		"/projects/1":                       "Коммиты по неделям",
+		"/projects/1?days=7&view=analytics": "Выводы",
+		"/projects/1?days=7&view=team":      "Вклад разработчиков",
+		"/static/workspace.css":             ".riskpanel",
+		"/static/tables.js":                 "dataset.label",
 		"/projects/1/authors/" + fmt.Sprint(authors[0].ID): "Мой вклад",
 		"/projects/1/reports":                              "Сформировать отчёт",
 		"/projects/1/settings":                             "Команды",
@@ -387,6 +428,10 @@ func TestPagesRender(t *testing.T) {
 	}
 	for path, want := range pages {
 		resp, b := c.get(path)
+		if path == "/projects/1" && (strings.Contains(b, "Все метрики и как они считаются") ||
+			strings.Contains(b, "Вклад разработчиков") || strings.Count(b, `class="riskrow"`) > 3) {
+			t.Error("обзор содержит лишние разделы или больше трёх рисков")
+		}
 		if resp.StatusCode != http.StatusOK || !strings.Contains(b, want) {
 			t.Errorf("%s: %d, нет %q", path, resp.StatusCode, want)
 		}
@@ -404,6 +449,90 @@ func TestPagesRender(t *testing.T) {
 	resp, _ = http.Get(e.srv.URL + "/healthz")
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("healthz: %d", resp.StatusCode)
+	}
+}
+
+func TestProjectScoringPolicy(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "policy-owner", "password-o")
+	other := e.signup(t, "policy-other", "password-u")
+	u, _, err := e.app.Store.UserByLogin(ctx, "policy-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "scoring", RepoURL: e.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.app.Sync(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	authors, err := e.app.Store.ListAuthors(ctx, p.ID)
+	if err != nil || len(authors) != 1 {
+		t.Fatalf("авторы: %v, %v", authors, err)
+	}
+	team := domain.Team{ProjectID: p.ID, Name: "Backend", MemberIDs: []int64{authors[0].ID}}
+	if err = e.app.Store.SaveTeam(ctx, &team); err != nil {
+		t.Fatal(err)
+	}
+	period := app.DefaultPeriod(30, time.Now())
+	filter := url.Values{
+		"from": {period.From.Format("2006-01-02")}, "to": {period.To.Add(-time.Second).Format("2006-01-02")}, "team": {fmt.Sprint(team.ID)},
+	}
+	projectURL := fmt.Sprintf("/projects/%d", p.ID)
+	resp, body := owner.get(projectURL + "?view=team&" + filter.Encode())
+	action := regexp.MustCompile(`action="([^"]+)" class="scoring-form"`).FindStringSubmatch(body)
+	if resp.StatusCode != http.StatusOK || len(action) != 2 || !strings.Contains(body, `name="commit_linked" value="1"`) {
+		t.Fatalf("панель с общей политикой: %d, %v", resp.StatusCode, action)
+	}
+	policyURL := html.UnescapeString(action[1])
+	form := url.Values{
+		"mr_merged": {"10"}, "mr_small_bonus": {"5"}, "mr_small_lines": {"200"},
+		"mr_large_penalty": {"-5"}, "mr_large_lines": {"400"}, "mr_no_review_penalty": {"-3"},
+		"review": {"3"}, "review_comment": {"1"}, "review_comment_cap": {"5"},
+		"issue_closed": {"5"}, "overdue_penalty": {"-2"}, "overdue_days": {"14"},
+		"commit_linked": {"4"}, "commit_linked_per_day": {"5"}, "label_points": {"Size::M = 12"},
+	}
+	if resp, _ = other.post(policyURL, form); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("доступ к чужой политике: %d", resp.StatusCode)
+	}
+	form.Del("csrf")
+	resp, body = owner.post(policyURL, form)
+	if resp.StatusCode != http.StatusOK || resp.Request.URL.Query().Get("team") != fmt.Sprint(team.ID) ||
+		!strings.Contains(body, "баллы пересчитаны") || !strings.Contains(body, `name="commit_linked" value="4"`) {
+		t.Fatalf("сохранение политики: %d, %s", resp.StatusCode, resp.Request.URL)
+	}
+	resp, _ = owner.post(projectURL+"/reports", filter)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("сохранение отчёта: %d", resp.StatusCode)
+	}
+	reports, err := e.app.Store.ListReports(ctx, p.ID, 1)
+	if err != nil || len(reports) != 1 || reports[0].TeamID != team.ID {
+		t.Fatalf("отчёты по команде: %v, %v", reports, err)
+	}
+	form.Set("label_points", "bug = 10\nBug = 20")
+	form.Set("commit_linked", "9")
+	resp, body = owner.post(policyURL, form)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "уже указана") ||
+		!strings.Contains(body, `name="commit_linked" value="9"`) {
+		t.Fatalf("ошибка ввода не возвращает черновик: %d", resp.StatusCode)
+	}
+	form.Set("label_points", "bug = 10")
+	form.Set("commit_linked", "0")
+	if resp, _ = owner.post(policyURL, form); resp.StatusCode != http.StatusOK {
+		t.Fatalf("отключение начисления: %d", resp.StatusCode)
+	}
+	saved, _, err := e.app.LoadReport(ctx, reports[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Contribution.Total != 20 || saved.Contribution.Policy.LabelPoints["size::m"] != 12 {
+		t.Fatalf("отчёт потерял баллы или правила: %+v", saved.Contribution)
+	}
+	current, err := e.app.Analyze(ctx, p.ID, period, app.Scope{TeamID: team.ID})
+	if err != nil || current.Contribution.Total != 0 {
+		t.Fatalf("правила не применены: %v, %v", current, err)
 	}
 }
 
@@ -448,6 +577,14 @@ func TestReviewUserFlows(t *testing.T) {
 	resp, body := owner.get(reportURL.String())
 	if resp.StatusCode != 200 || !strings.Contains(body, `value="`+q.Get("from")+`"`) || !strings.Contains(body, fmt.Sprintf(`value="%d" selected`, team.ID)) {
 		t.Fatal("форма отчёта потеряла срез")
+	}
+	for _, path := range []string{"/projects/1?team=abc", "/projects/1/reports?team=-1"} {
+		if resp, _ := owner.get(path); resp.StatusCode != 400 {
+			t.Fatalf("%s: ожидался 400, получен %d", path, resp.StatusCode)
+		}
+	}
+	if resp, _ := owner.post("/projects/1/reports", url.Values{"team": {"abc"}}); resp.StatusCode != 400 {
+		t.Fatalf("отчёт с неверной командой: %d", resp.StatusCode)
 	}
 	resp, _ = owner.post("/projects/1/reports", q)
 	if resp.StatusCode != 200 || resp.Request.URL.Query().Get("from") != q.Get("from") || resp.Request.URL.Query().Get("team") != q.Get("team") {
@@ -511,6 +648,9 @@ func TestSharedContribution(t *testing.T) {
 	}
 	shareURL := html.UnescapeString(link[1])
 	guest := e.newUser(t)
+	if resp, _ := guest.get(shareURL + "&team=abc"); resp.StatusCode != 200 {
+		t.Fatalf("фильтр команды повлиял на карточку автора: %d", resp.StatusCode)
+	}
 	resp, body := guest.get(shareURL + "&aid=999&team=999")
 	if resp.StatusCode != 200 || !strings.Contains(body, "Разработчик: Иван") || !strings.Contains(body, "только просмотр") {
 		t.Fatalf("карточка без входа: %d", resp.StatusCode)
@@ -531,14 +671,99 @@ func TestSharedContribution(t *testing.T) {
 	if resp, _ := guest.post("/shared/contribution?token="+url.QueryEscape(token), url.Values{}); resp.StatusCode != 405 {
 		t.Fatal("ссылка разрешила запись")
 	}
-	for _, bad := range []string{"", token + "bad", e.app.Box.NewSession(fmt.Sprintf("contribution:%d:%d", p.ID, aid), -time.Minute), e.app.Box.NewSession(fmt.Sprint(u.ID), time.Hour)} {
-		if resp, _ := guest.get("/shared/contribution?token=" + url.QueryEscape(bad)); resp.StatusCode != 404 {
+	for _, bad := range []string{"", token + "bad", e.app.Box.NewSession(fmt.Sprintf("contribution:%d:%d", p.ID, aid), time.Hour), e.app.Box.NewSession(fmt.Sprintf("contribution-v2:%d:%d", p.ID, aid), -time.Minute), e.app.Box.NewSession(fmt.Sprint(u.ID), time.Hour)} {
+		resp, unavailable := guest.get("/shared/contribution?token=" + url.QueryEscape(bad))
+		if resp.StatusCode != 404 {
 			t.Fatalf("неверная ссылка принята: %d", resp.StatusCode)
+		}
+		if !strings.Contains(unavailable, "Попросите владельца проекта прислать новую") ||
+			!strings.Contains(unavailable, "← На главную") || strings.Contains(unavailable, "Private colleague") {
+			t.Fatal("гость должен видеть одинаковую безопасную подсказку для недоступной ссылки")
 		}
 	}
 	baseURL, _ := url.Parse(e.srv.URL)
 	guest.c.Jar.SetCookies(baseURL, []*http.Cookie{{Name: "tp_session", Value: token, Path: "/"}})
 	if resp, _ := guest.get("/api/projects"); resp.StatusCode != 401 {
 		t.Fatal("ссылка принята как пользовательская сессия")
+	}
+}
+
+func TestRequestSecurityBoundaries(t *testing.T) {
+	e := newEnv(t)
+	for _, tc := range []struct {
+		path, body string
+		origin     string
+		limit      bool
+		want       int
+	}{
+		{"/api/projects", `{} {}`, "", false, http.StatusBadRequest},
+		{"/api/projects", `{}` + strings.Repeat(" ", 1<<20), "", true, http.StatusRequestEntityTooLarge},
+		{"/register", "login=reader", "https://unrelated.example.test", false, http.StatusForbidden},
+	} {
+		req, err := http.NewRequest(http.MethodPost, e.srv.URL+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.limit {
+			req.ContentLength = -1 // exercise the streaming body limit
+		}
+		req.Header.Set("Authorization", "Bearer api-token")
+		req.Header.Set("Content-Type", "application/json")
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: status=%d, want=%d, cache=%q", tc.path, resp.StatusCode, tc.want, resp.Header.Get("Cache-Control"))
+		}
+	}
+}
+
+func TestProjectPreferences(t *testing.T) {
+	e := newEnv(t)
+	owner := e.signup(t, "alice", "password-a")
+	guest := e.signup(t, "bob", "password-b")
+	user, _, err := e.app.Store.UserByLogin(t.Context(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(t.Context(), user.ID, app.ProjectInput{Name: "Orbit", RepoURL: e.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/projects/%d/settings/preferences", p.ID)
+	colors := url.Values{"group": {"colors"}, "planned": {"#112233"}, "active": {"#abcd22"}, "review": {"#ce4f63"}, "done": {"#112233"}}
+	if resp, _ := guest.post(path, colors); resp.StatusCode != 404 {
+		t.Fatal(resp.StatusCode)
+	}
+	colors.Del("csrf")
+	if resp, _ := owner.post(path, colors); resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
+	}
+	colors.Set("active", "red")
+	if resp, _ := owner.post(path, colors); resp.StatusCode != 400 {
+		t.Fatal(resp.StatusCode)
+	}
+	if resp, _ := owner.post(path, url.Values{"group": {"messages"}, "assign": {"{{secret}}"}}); resp.StatusCode != 400 {
+		t.Fatal(resp.StatusCode)
+	}
+	text := "PR #{{pr_number}} — {{pr_title}}\n{{project}}"
+	if resp, body := owner.post(path, url.Values{"group": {"messages"}, "assign": {text}}); resp.StatusCode != 200 || !strings.Contains(body, text) {
+		t.Fatalf("template: %d", resp.StatusCode)
+	}
+	saved, err := e.app.Store.GetProject(t.Context(), p.ID)
+	if err != nil || saved.BoardColors["active"] != "#abcd22" || saved.ReviewMessages["assign"] != text {
+		t.Fatal("настройки не сохранились", err)
+	}
+	if resp, _ := owner.post(path, url.Values{"group": {"messages"}}); resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
+	}
+	saved, err = e.app.Store.GetProject(t.Context(), p.ID)
+	if err != nil || len(saved.ReviewMessages) != 0 {
+		t.Fatal("шаблон не сброшен", err)
 	}
 }

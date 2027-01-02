@@ -1,19 +1,30 @@
 {{define "pageHead"}}
 <script src="{{asset "auth-switch.js"}}" defer></script>
+<script src="{{asset "auth-video.js"}}" defer></script>
+<script type="module" src="{{asset "offline.js"}}"></script>
 {{end}}
 {{define "content"}}
 {{$register := eq .Mode "register"}}
 <div class="auth">
   <div class="auth-art" aria-hidden="true">
-    <img src="{{asset "auth-render.png"}}" alt="">
+    <div class="auth-intro">
+      {{if $register}}
+      <strong>Создайте аккаунт<br>в TeamPulse</strong>
+      <p>Следите за изменениями кода, ревью и выпусками в одном месте.</p>
+      {{else}}
+      <strong>Войдите<br>в TeamPulse</strong>
+      <p>Откройте проекты и посмотрите, как работает ваша команда.</p>
+      {{end}}
+    </div>
+    <img src="{{asset "auth-wave.png"}}" alt="" loading="lazy">
+    <video muted playsinline preload="none" hidden data-src="{{asset "auth-wave.mp4"}}"></video>
   </div>
 
   <section class="auth-main">
-    <div class="auth-mlogo"><span class="brand">{{template "logo"}}</span></div>
     <div class="auth-box">
       <nav class="seg auth-switch" aria-label="Вход или регистрация">
-        <a href="/login{{with .Next}}{{if ne . "/"}}?next={{.}}{{end}}{{end}}" draggable="false" {{if eq .Mode "login"}}aria-current="page"{{end}}>Вход</a>
-        <a href="/register{{with .Next}}{{if ne . "/"}}?next={{.}}{{end}}{{end}}" draggable="false" {{if eq .Mode "register"}}aria-current="page"{{end}}>Регистрация</a>
+        <a href="/login{{if ne .Next "/"}}?next={{.Next}}{{end}}" draggable="false" {{if not $register}}aria-current="page"{{end}}>Вход</a>
+        <a href="/register{{if ne .Next "/"}}?next={{.Next}}{{end}}" draggable="false" {{if $register}}aria-current="page"{{end}}>Регистрация</a>
         <span class="auth-selection" aria-hidden="true"></span>
       </nav>
 
@@ -31,32 +42,48 @@
         {{if not $register}}{{with .Flash}}<div class="alert ok" role="status">{{.}}</div>{{end}}{{end}}
         {{with .Error}}<div class="alert err" role="alert">{{.}}</div>{{end}}
         <label class="field">Логин
-          <input name="login" value="{{.Login}}" required autocomplete="username" autocapitalize="off" spellcheck="false" aria-describedby="login-hint"
+          <input placeholder=" " name="login" value="{{.Login}}" required autocomplete="username" autocapitalize="off" spellcheck="false" aria-describedby="login-hint"
             {{if $register}}minlength="{{.Rules.MinLogin}}" maxlength="{{.Rules.MaxLogin}}" pattern="[A-Za-z0-9._\-]+"{{end}}>
           <span class="hint" id="login-hint">{{.Rules.MinLogin}}–{{.Rules.MaxLogin}} символов: латинские буквы, цифры, . _ -</span>
         </label>
         <label class="field">Пароль
           {{if $register}}
-          <input type="password" name="password" id="password" required autocomplete="new-password"
+          <input placeholder=" " type="password" name="password" id="password" required autocomplete="new-password"
             minlength="{{.Rules.MinPassword}}" maxlength="{{.Rules.MaxPassword}}" aria-describedby="password-hint">
           <span class="hint" id="password-hint">Не короче {{.Rules.MinPassword}} символов</span>
           {{else}}
-          <input type="password" name="password" required autocomplete="current-password">
+          <input placeholder=" " type="password" name="password" required autocomplete="current-password">
           {{end}}
         </label>
         {{if $register}}
         <label class="field">Повторите пароль
-          <input type="password" name="password_confirm" id="password-confirm" required autocomplete="new-password"
+          <input placeholder=" " type="password" name="password_confirm" id="password-confirm" required autocomplete="new-password"
             maxlength="{{.Rules.MaxPassword}}" aria-describedby="confirm-hint">
           <span class="hint" id="confirm-hint" aria-live="polite">Введите пароль ещё раз</span>
         </label>
         <button type="submit" class="btn-wide">Зарегистрироваться <span aria-hidden="true">→</span></button>
-        <p class="auth-foot">Уже есть аккаунт? <a href="/login">Войдите</a>.</p>
+        <p class="auth-foot">Уже есть аккаунт? <a href="/login{{if ne .Next "/"}}?next={{.Next}}{{end}}">Войдите</a>.</p>
         {{else}}
         <button type="submit" class="btn-wide">Войти <span aria-hidden="true">→</span></button>
-        <p class="auth-foot">Нет аккаунта? <a href="/register">Зарегистрируйтесь</a> — это займёт минуту.</p>
+        <p class="auth-foot">Нет аккаунта? <a href="/register{{if ne .Next "/"}}?next={{.Next}}{{end}}">Зарегистрируйтесь</a> — это займёт минуту.</p>
         {{end}}
       </form>
+      <div class="auth-social">
+        <span>или продолжите через</span>
+        <a href="/oauth/google?next={{.Next}}" aria-label="Продолжить через Google">
+          <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24">
+            <path fill="#4285F4" d="M23.5 12.3c0-.85-.08-1.67-.22-2.45H12v4.64h6.45a5.5 5.5 0 0 1-2.39 3.59v3h3.87c2.27-2.09 3.57-5.16 3.57-8.78Z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.93-2.92l-3.87-3a7.17 7.17 0 0 1-10.74-3.83h-4v3.1A12 12 0 0 0 12 24Z"/>
+            <path fill="#FBBC05" d="M5.32 14.25a7.18 7.18 0 0 1 0-4.5V6.64h-4a12 12 0 0 0 0 10.72Z"/>
+            <path fill="#EA4335" d="M12 4.77c1.77 0 3.35.61 4.6 1.8l3.43-3.43A11.53 11.53 0 0 0 12 0 12 12 0 0 0 1.32 6.64l4 3.11A7.16 7.16 0 0 1 12 4.77Z"/>
+          </svg>Google
+        </a>
+        <a href="/oauth/github?next={{.Next}}" aria-label="Продолжить через GitHub">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38l-.01-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.81.06 1.24.83 1.24.83.72 1.23 1.88.88 2.34.67.07-.52.28-.88.51-1.08-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.66 7.66 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.88 3.75-3.66 3.95.29.25.54.74.54 1.49v2.2c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/>
+          </svg>GitHub
+        </a>
+      </div>
       {{if $register}}<script src="{{asset "auth.js"}}"></script>{{end}}
     </div>
   </section>

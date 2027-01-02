@@ -4,10 +4,12 @@ package httpx
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,20 +43,26 @@ func (id identity) ok() bool { return id.bearer || id.user.ID != 0 }
 
 // Users — хранилище учётных записей.
 type Users interface {
+	OAuthUser(ctx context.Context, provider, subject string) (domain.User, error)
 	CreateUser(ctx context.Context, login, passwordHash string) (domain.User, error)
 	GetUser(ctx context.Context, id int64) (domain.User, error)
 	UserByLogin(ctx context.Context, login string) (domain.User, string, error)
+	CreateSession(ctx context.Context, userID int64, hash string, expires int64) error
+	SessionActive(ctx context.Context, userID int64, hash string, now int64) (bool, error)
+	RevokeSession(ctx context.Context, userID int64, hash string) error
 }
 
 // Auth — аутентификация пользователей (логин/пароль, cookie-сессия) и Bearer-токен для API.
 type Auth struct {
-	Box          *secure.Box
-	Users        Users
-	APIToken     string
-	SecureCookie bool
+	Box             *secure.Box
+	Users           Users
+	APIToken        string
+	SecureCookie    bool
+	TrustLocalProxy bool
 
-	mu       sync.Mutex
-	attempts map[string]*attempt
+	mu        sync.Mutex
+	attempts  map[string]*attempt
+	lastPrune time.Time
 }
 
 type attempt struct {
@@ -79,6 +87,12 @@ func (a *Auth) identify(r *http.Request) identity {
 	}
 	uid, err := strconv.ParseInt(subject, 10, 64)
 	if err != nil || uid <= 0 {
+		return identity{}
+	}
+	// A valid signature alone is not authorization: only an issued, active
+	// server-side session may use a cookie. Legacy cookies fail closed.
+	active, err := a.Users.SessionActive(r.Context(), uid, SessionHash(c.Value), time.Now().Unix())
+	if err != nil || !active {
 		return identity{}
 	}
 	u, err := a.Users.GetUser(r.Context(), uid)
@@ -116,13 +130,19 @@ func (a *Auth) CSRFToken(r *http.Request) string {
 func (a *Auth) Web(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := a.identify(r)
-		if !id.ok() {
-			http.Redirect(w, r, "/login?next="+safeNext(r.URL.RequestURI()), http.StatusSeeOther)
+		if id.user.ID == 0 {
+			http.Redirect(w, r, "/login?next="+url.QueryEscape(safeNext(r.URL.RequestURI())), http.StatusSeeOther)
 			return
 		}
-		if r.Method == http.MethodPost && !a.Box.CheckCSRF(id.session, r.PostFormValue("csrf")) {
-			http.Error(w, "Недействительный CSRF-токен. Обновите страницу и повторите.", http.StatusForbidden)
-			return
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil {
+				WriteFormError(w, err)
+				return
+			}
+			if !a.Box.CheckCSRF(id.session, r.PostForm.Get("csrf")) {
+				http.Error(w, "Недействительный CSRF-токен. Обновите страницу и повторите.", http.StatusForbidden)
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, id)))
 	})
@@ -176,7 +196,7 @@ func ValidateCredentials(login, password, confirm string) error {
 // Register создаёт учётную запись и открывает сессию.
 func (a *Auth) Register(w http.ResponseWriter, r *http.Request, login, password, confirm string) (domain.User, error) {
 	login = strings.TrimSpace(login)
-	if !a.allow("reg:" + clientIP(r)) { // отдельный от входа счётчик
+	if !a.allow("reg:" + clientIP(r, a.TrustLocalProxy)) { // отдельный от входа счётчик
 		return domain.User{}, ErrTooManyAttempts
 	}
 	if err := ValidateCredentials(login, password, confirm); err != nil {
@@ -188,15 +208,24 @@ func (a *Auth) Register(w http.ResponseWriter, r *http.Request, login, password,
 	}
 	u, err := a.Users.CreateUser(r.Context(), login, hash)
 	if err == nil {
-		a.startSession(w, u)
+		err = a.startSession(w, r, u)
 	}
 	return u, err
+}
+
+// LoginOAuth открывает сессию после проверки идентификатора у провайдера.
+func (a *Auth) LoginOAuth(w http.ResponseWriter, r *http.Request, provider, subject string) error {
+	u, err := a.Users.OAuthUser(r.Context(), provider, subject)
+	if err == nil {
+		err = a.startSession(w, r, u)
+	}
+	return err
 }
 
 // Login проверяет логин и пароль и выставляет cookie сессии.
 // Ограничивает перебор: не более 10 попыток за 15 минут с одного IP.
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password string) (domain.User, error) {
-	ip := clientIP(r)
+	ip := clientIP(r, a.TrustLocalProxy)
 	if !a.allow(ip) {
 		return domain.User{}, ErrTooManyAttempts
 	}
@@ -211,23 +240,48 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password str
 	if !secure.CheckPassword(password, hash) {
 		return domain.User{}, ErrBadCredentials
 	}
-	a.reset(ip)
-	a.startSession(w, u)
-	return u, nil
+	return u, a.startSession(w, r, u)
 }
 
-func (a *Auth) startSession(w http.ResponseWriter, u domain.User) {
+// SessionHash stores only a one-way hash of the opaque signed cookie.
+func SessionHash(raw string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) }
+
+func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, u domain.User) error {
+	session := a.Box.NewSession(strconv.FormatInt(u.ID, 10), sessionTTL)
+	_, exp, ok := a.Box.SessionDetails(session)
+	if !ok {
+		return errors.New("ошибка создания сессии")
+	}
+	if err := a.Users.CreateSession(r.Context(), u.ID, SessionHash(session), exp); err != nil {
+		return err
+	}
+	a.setMarker(w, session, int(sessionTTL.Seconds()))
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: a.Box.NewSession(strconv.FormatInt(u.ID, 10), sessionTTL), Path: "/",
+		Name: cookieName, Value: session, Path: "/",
 		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
 	})
+	return nil
 }
 
 // LoggedIn — есть ли у запроса действующая пользовательская сессия (для страниц входа).
 func (a *Auth) LoggedIn(r *http.Request) bool { return a.identify(r).user.ID != 0 }
 
-// Logout удаляет сессию.
-func (a *Auth) Logout(w http.ResponseWriter) {
+// Logout revokes the exact server-side session and then clears browser cookies.
+func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) error {
+	id := current(r)
+	if id.user.ID != 0 && id.session != "" {
+		if err := a.Users.RevokeSession(r.Context(), id.user.ID, SessionHash(id.session)); err != nil {
+			return err
+		}
+	}
+	a.ClearSessionCookies(w)
+	return nil
+}
+
+// ClearSessionCookies is used after account deletion; its sessions were
+// already revoked atomically by the database foreign-key cascade.
+func (a *Auth) ClearSessionCookies(w http.ResponseWriter) {
+	a.setMarker(w, "", -1)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
 		Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
 }
@@ -238,28 +292,34 @@ func (a *Auth) allow(ip string) bool {
 	if a.attempts == nil {
 		a.attempts = map[string]*attempt{}
 	}
+	now := time.Now()
+	if now.Sub(a.lastPrune) >= time.Minute {
+		for key, saved := range a.attempts {
+			if now.Sub(saved.since) >= 15*time.Minute {
+				delete(a.attempts, key)
+			}
+		}
+		a.lastPrune = now
+	}
 	at := a.attempts[ip]
-	if at == nil || time.Since(at.since) > 15*time.Minute {
-		at = &attempt{since: time.Now()}
+	if at == nil && len(a.attempts) >= 10_000 {
+		return false
+	}
+	if at == nil || now.Sub(at.since) >= 15*time.Minute {
+		at = &attempt{since: now}
 		a.attempts[ip] = at
 	}
 	at.count++
 	return at.count <= 10
 }
 
-func (a *Auth) reset(ip string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.attempts, ip)
-}
-
-func clientIP(r *http.Request) string {
+func clientIP(r *http.Request, trustLocalProxy bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	// Локальный HTTPS-прокси перезаписывает X-Real-IP адресом клиента.
-	if peer := net.ParseIP(host); peer != nil && peer.IsLoopback() {
+	if peer := net.ParseIP(host); trustLocalProxy && peer != nil && peer.IsLoopback() {
 		if forwarded := net.ParseIP(r.Header.Get("X-Real-IP")); forwarded != nil {
 			return forwarded.String()
 		}
@@ -267,9 +327,19 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+// WriteFormError reports malformed or oversized form submissions.
+func WriteFormError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "слишком большой запрос", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "некорректные данные формы", http.StatusBadRequest)
+}
+
 // safeNext допускает только локальные пути для редиректа после входа (защита от open redirect).
 func safeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n\t") {
 		return "/"
 	}
 	return next
@@ -277,3 +347,22 @@ func safeNext(next string) string {
 
 // SafeNext — экспортируемая версия для обработчика входа.
 func SafeNext(next string) string { return safeNext(next) }
+
+// Маркер не принимается сервером для авторизации. Он позволяет закрыть
+// автономный экран при смене сессии, не раскрывая HttpOnly cookie.
+func marker(session string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("offline:"+session)))
+}
+
+func (a *Auth) setMarker(w http.ResponseWriter, session string, ttl int) {
+	http.SetCookie(w, &http.Cookie{Name: "tp_view", Value: marker(session), Path: "/", MaxAge: ttl, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
+}
+
+func (a *Auth) OfflineSession(r *http.Request) (string, int64) {
+	s := current(r).session
+	_, exp, ok := a.Box.SessionDetails(s)
+	if !ok {
+		return "", 0
+	}
+	return marker(s), exp
+}

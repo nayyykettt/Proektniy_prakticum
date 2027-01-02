@@ -13,6 +13,7 @@ import (
 
 	"teampulse/internal/domain"
 	"teampulse/internal/report"
+	"teampulse/internal/secure"
 )
 
 func TestRealRepository(t *testing.T) {
@@ -22,7 +23,8 @@ func TestRealRepository(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	a := newApp(t, false) // как в продакшене: только https, защита от SSRF
+	a := newApp(t, false)    // как в продакшене: только https, защита от SSRF
+	a.Cfg.MaxCommits = 20000 // Лимит по умолчанию в TeamPulse. У Cobra больше 1000 коммитов.
 
 	p, err := a.CreateProject(ctx, 0, ProjectInput{Name: "real", RepoURL: repoURL})
 	if err != nil {
@@ -44,6 +46,34 @@ func TestRealRepository(t *testing.T) {
 	}
 
 	period := domain.Period{From: time.Now().AddDate(-5, 0, 0), To: time.Now()}
+	graph, err := a.Graph(ctx, p.ID, period, GraphFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := len(graph.Files)
+	for _, author := range graph.Authors {
+		if author.Visible {
+			count++
+		}
+	}
+	if len(graph.Files) == 0 || count > 100 {
+		t.Fatalf("граф: файлов %d, узлов %d", len(graph.Files), count)
+	}
+	for _, file := range graph.Files {
+		seen := map[int64]bool{}
+		total := 0
+		for _, edge := range file.Edges {
+			if seen[edge.Author] || edge.Commits <= 0 {
+				t.Fatalf("некорректная связь %s: %+v", file.Path, edge)
+			}
+			seen[edge.Author] = true
+			total += edge.Commits
+		}
+		if !seen[graph.Focus] || total != file.Commits {
+			t.Fatalf("несогласованные связи файла %s", file.Path)
+		}
+	}
+	t.Logf("граф: %d узлов, %d файлов из %d, общих за период %d", count, len(graph.Files), graph.Matches, graph.Shared)
 	d, err := a.Analyze(ctx, p.ID, period, Scope{})
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +82,7 @@ func TestRealRepository(t *testing.T) {
 	if s.Commits == 0 || s.ActiveAuthors == 0 || s.MedianCommitSize == nil || s.FilesTracked == 0 || len(d.Snapshot.Hotspots) == 0 {
 		t.Fatalf("метрики не рассчитаны: %+v", s)
 	}
+	t.Logf("за 5 лет: %d коммитов, %d авторов, %d файлов, медиана %v строк", s.Commits, s.ActiveAuthors, s.FilesTracked, *s.MedianCommitSize)
 	for _, au := range d.Snapshot.Authors {
 		if strings.Contains(au.Name, "[bot]") {
 			t.Errorf("боты должны исключаться из метрик: %s", au.Name)
@@ -71,4 +102,37 @@ func TestRealRepository(t *testing.T) {
 			t.Errorf("отчёт %s: %v", format, err)
 		}
 	}
+}
+
+// TestRealT1Code только читает данные настроенного стенда. Ничего не назначает.
+func TestRealT1Code(t *testing.T) {
+	base, project, token := os.Getenv("TP_IT_T1_URL"), os.Getenv("TP_IT_T1_PROJECT"), os.Getenv("TP_IT_T1_TOKEN")
+	if base == "" || project == "" || token == "" {
+		t.Skip("нет конфигурации для реального Т1 Код")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	a := newApp(t, false)
+	if _, err := secure.ValidateRemoteURL(ctx, base, false); err != nil {
+		t.Fatal(err)
+	}
+	p := domain.Project{Name: "T1", RepoURL: "fixture", Provider: domain.ProviderT1Code, ProviderURL: base, ProviderProjectID: project}
+	if err := a.Store.CreateProject(ctx, &p); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if p.TokenEnc, err = a.Box.Encrypt(token); err != nil {
+		t.Fatal(err)
+	}
+	var result SyncResult
+	if err := a.syncProvider(ctx, p, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.MergeRequests == 0 || result.Issues == 0 {
+		t.Fatal("для проверки нужен проект с MR и задачами")
+	}
+	if _, err := a.GenerateReport(ctx, p.ID, DefaultPeriod(90, time.Now().UTC()), 0, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("получено MR %d, задач %d", result.MergeRequests, result.Issues)
 }

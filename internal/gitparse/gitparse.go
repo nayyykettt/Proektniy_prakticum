@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strings"
 	"time"
@@ -31,9 +32,9 @@ func IsLocalPath(src string) bool {
 	return !strings.Contains(src, "://") || strings.HasPrefix(src, "file://")
 }
 
-// Open возвращает репозиторий, готовый к чтению: локальный открывает на месте,
+// open возвращает репозиторий, готовый к чтению: локальный открывает на месте,
 // удалённый клонирует в dir (bare) или обновляет существующий клон через fetch.
-func Open(ctx context.Context, src, dir, token string) (*git.Repository, error) {
+func open(ctx context.Context, src, dir, token string) (*git.Repository, error) {
 	if IsLocalPath(src) {
 		repo, err := git.PlainOpenWithOptions(strings.TrimPrefix(src, "file://"), &git.PlainOpenOptions{DetectDotGit: true})
 		if err != nil {
@@ -46,7 +47,12 @@ func Open(ctx context.Context, src, dir, token string) (*git.Repository, error) 
 		auth = &githttp.BasicAuth{Username: "oauth2", Password: token}
 	}
 	if repo, err := git.PlainOpen(dir); err == nil {
-		err = repo.FetchContext(ctx, &git.FetchOptions{Auth: auth, Force: true, Tags: git.NoTags})
+		// Не передаём токен по адресу из устаревшего или изменённого кеша.
+		origin, err := repo.Remote("origin")
+		if err != nil || len(origin.Config().URLs) != 1 || origin.Config().URLs[0] != src {
+			return nil, errors.New("адрес origin в локальном клоне не совпадает с адресом проекта")
+		}
+		err = origin.FetchContext(ctx, &git.FetchOptions{RemoteURL: src, Auth: auth, Force: true, Prune: true, Tags: git.NoTags})
 		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
 			return nil, describe(err)
 		}
@@ -78,6 +84,15 @@ func describe(err error) error {
 
 // ResolveBranch находит коммит-вершину ветки. Пустое имя — ветка по умолчанию.
 func ResolveBranch(repo *git.Repository, branch string) (plumbing.Hash, error) {
+	return resolveBranch(repo, branch, false)
+}
+
+// ResolveRemoteBranch читает обновлённую fetch ссылку управляемого клона.
+func ResolveRemoteBranch(repo *git.Repository, branch string) (plumbing.Hash, error) {
+	return resolveBranch(repo, branch, true)
+}
+
+func resolveBranch(repo *git.Repository, branch string, remote bool) (plumbing.Hash, error) {
 	if branch == "" {
 		head, err := repo.Head()
 		if err != nil {
@@ -91,24 +106,26 @@ func ResolveBranch(repo *git.Repository, branch string) (plumbing.Hash, error) {
 		}
 		branch = head.Name().Short()
 	}
-	// В bare-клоне свежие данные после fetch лежат в refs/remotes/origin/*.
-	for _, name := range []plumbing.ReferenceName{
-		plumbing.NewRemoteReferenceName("origin", branch),
-		plumbing.NewBranchReferenceName(branch),
-	} {
-		if ref, err := repo.Reference(name, true); err == nil {
-			return ref.Hash(), nil
-		}
+	name := plumbing.NewBranchReferenceName(branch)
+	if name.Validate() != nil {
+		return plumbing.ZeroHash, errors.New("некорректное имя ветки")
+	}
+	if remote {
+		name = plumbing.NewRemoteReferenceName("origin", branch)
+	}
+	if ref, err := repo.Reference(name, true); err == nil {
+		return ref.Hash(), nil
 	}
 	return plumbing.ZeroHash, fmt.Errorf("ветка %q не найдена", branch)
 }
 
 // Result — итог разбора истории.
 type Result struct {
-	Commits   []domain.Commit
-	HeadSHA   string
-	Truncated bool // достигнут лимит MaxCommits, остальная история догрузится при следующих синхронизациях
-	Skipped   int  // коммиты с некорректными датами
+	Commits     []domain.Commit
+	HeadSHA     string
+	Unreachable map[string]bool // ранее импортированные SHA вне истории текущей ветки
+	Truncated   bool            // достигнут лимит MaxCommits, остальная история догрузится при следующих синхронизациях
+	Skipped     int             // коммиты с некорректными датами
 }
 
 // ParseOptions — параметры разбора.
@@ -121,7 +138,7 @@ type ParseOptions struct {
 
 // Parse обходит историю от head и возвращает новые коммиты со статистикой файлов.
 func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt ParseOptions) (Result, error) {
-	res := Result{HeadSHA: head.String()}
+	res := Result{HeadSHA: head.String(), Unreachable: maps.Clone(opt.Known)}
 	if opt.Classifier == nil {
 		opt.Classifier = NewClassifier(nil)
 	}
@@ -138,12 +155,19 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 			return err
 		}
 		sha := c.Hash.String()
-		if opt.Known[sha] {
+		indexed, existing := opt.Known[sha]
+		delete(res.Unreachable, sha)
+		if indexed {
 			return nil
 		}
 		if opt.MaxCommits > 0 && len(res.Commits) >= opt.MaxCommits {
 			res.Truncated = true
-			return storer.ErrStop
+			// Лимит ограничивает расчёт diff. Для сверки истории всё ещё
+			// нужно найти старые SHA, в том числе за границей этой пачки.
+			if len(res.Unreachable) == 0 {
+				return storer.ErrStop
+			}
+			return nil
 		}
 		when, ok := validTime(c, opt.Now)
 		if !ok {
@@ -152,7 +176,7 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 		}
 		_, offset := when.Zone()
 		dc := domain.Commit{
-			SHA:         sha,
+			SHA: sha, RefreshPaths: existing,
 			AuthorName:  clean(c.Author.Name),
 			AuthorEmail: strings.ToLower(clean(c.Author.Email)),
 			AuthoredAt:  when.UTC(),
@@ -165,17 +189,55 @@ func Parse(ctx context.Context, repo *git.Repository, head plumbing.Hash, opt Pa
 		}
 		// У merge-коммитов diff повторяет уже учтённые изменения — не считаем.
 		if !dc.IsMerge {
-			stats, err := c.StatsContext(ctx)
+			tree, err := c.Tree()
+			if err != nil {
+				return err
+			}
+			parent := &object.Tree{}
+			if c.NumParents() > 0 {
+				prev, err := c.Parent(0)
+				if err != nil {
+					return err
+				}
+				parent, err = prev.Tree()
+				if err != nil {
+					return err
+				}
+			}
+			patch, err := parent.PatchContext(ctx, tree)
 			if err != nil {
 				return fmt.Errorf("статистика коммита %s: %w", sha[:8], err)
 			}
-			for _, s := range stats {
-				f := domain.FileChange{
-					Path:      clean(s.Name),
-					Additions: s.Addition,
-					Deletions: s.Deletion,
-					IsTest:    IsTest(s.Name),
-					Excluded:  opt.Classifier.Excluded(s.Name),
+			stats := patch.Stats()
+			for _, fp := range patch.FilePatches() {
+				from, to := fp.Files()
+				if from == nil && to == nil {
+					continue
+				}
+				f := domain.FileChange{Binary: fp.IsBinary()}
+				if to != nil {
+					f.Path = to.Path()
+				} else {
+					f.Path = from.Path()
+					f.Kind = "delete"
+				}
+				if from == nil {
+					f.Kind = "add"
+				} else if from.Path() != f.Path {
+					f.PreviousPath = from.Path()
+					// При переносе неизменённого объекта число изменённых строк точно равно нулю.
+					if from.Hash() == to.Hash() {
+						f.Binary = false
+					}
+				}
+				f.Path = strings.ToValidUTF8(f.Path, "�")
+				f.PreviousPath = strings.ToValidUTF8(f.PreviousPath, "�")
+				f.Excluded = opt.Classifier.Excluded(f.Path)
+				f.IsTest = IsTest(f.Path)
+				// go-git пропускает патчи без строк в Stats (включая чистые переименования).
+				if len(fp.Chunks()) > 0 {
+					f.Additions, f.Deletions = stats[0].Addition, stats[0].Deletion
+					stats = stats[1:]
 				}
 				dc.Files = append(dc.Files, f)
 				if !f.Excluded {

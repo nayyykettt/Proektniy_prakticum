@@ -1,3 +1,7 @@
+{{define "pageHead"}}
+<link rel="stylesheet" href="{{asset "settings-parity.css"}}">
+<script defer src="{{asset "settings-parity.js"}}"></script>
+{{end}}
 {{define "content"}}
 {{$p := .Project}}
 <section class="hero">
@@ -5,9 +9,14 @@
     <div class="eyebrow">{{$p.Name}} · управление</div>
     <h1 class="display-xl">Настройки</h1>
   </div>
-  <p class="lead">Параметры репозитория, команды внутри проекта и объединение дублей авторов.</p>
+  <p class="lead">Параметры репозитория, <a href="#telegram">Telegram-бот</a>, <a href="#messages">шаблоны уведомлений</a>, <a href="#colors">цвета статусов</a>, команды и объединение дублей авторов.</p>
 </section>
 
+<div class="settings-sections">
+<section class="split">
+  <div class="split-side"><h2 class="display-s">Офлайн-режим</h2></div>
+  <div><button class="btn btn-outline" type="button" id="offline-settings">Настроить хранение и синхронизацию</button></div>
+</section>
 <section class="split" id="source">
   <div class="split-side">
     <h2 class="display-s">Проект</h2>
@@ -19,14 +28,15 @@
     <label class="field">Название <input name="name" required maxlength="100" value="{{.Form.Name}}"></label>
     <label class="field">Адрес Git-репозитория <input class="mono" name="repo_url" {{if $p.SourceLocked}}readonly{{end}} required value="{{.Form.RepoURL}}"></label>
     <label class="field">Ветка <input name="branch" {{if $p.SourceLocked}}readonly{{end}} value="{{.Form.Branch}}" placeholder="по умолчанию — основная"></label>
-    <label class="field">Новый токен доступа <input type="password" name="token" autocomplete="off" placeholder="{{if $p.HasToken}}сохранён — оставьте пустым{{else}}не задан{{end}}"></label>
+    <label class="field">Новый токен доступа <input type="password" name="token" autocomplete="off" placeholder="{{if $p.HasToken}}сохранён до смены адреса{{else}}не задан{{end}}"></label>
     <fieldset class="span2 fieldset">
-      <legend>Интеграция с Т1 Код</legend>
+      <legend>Интеграция с платформой</legend>
+      <p class="note">Для github.com PR загружаются автоматически. Публичные проекты доступны без токена в пределах лимита API. Для назначения у провайдера нужны права записи.</p>
       <div class="form-grid form-grid-3">
         <label class="field">Платформа
           {{if $p.SourceLocked}}<input type="hidden" name="provider" value="{{$p.Provider}}">{{end}}
           <select name="provider" {{if $p.SourceLocked}}disabled{{end}}>
-            <option value="none" {{if ne .Form.Provider "t1code"}}selected{{end}}>Только Git</option>
+            <option value="none" {{if ne .Form.Provider "t1code"}}selected{{end}}>Git / GitHub</option>
             <option value="t1code" {{if eq .Form.Provider "t1code"}}selected{{end}}>Т1 Код / Сфера.Код</option>
           </select>
         </label>
@@ -38,6 +48,98 @@
     <div class="span2"><button class="btn btn-accent btn-lg">Сохранить</button></div>
   </form>
 </section>
+
+<section class="split" id="telegram">
+  <div class="split-side">
+    <h2 class="display-s">Telegram-бот</h2>
+    <p class="note">Бот сообщает о назначении на ревью, напоминает о дедлайне и предупреждает, когда продления закончились.</p>
+  </div>
+  <div class="stack">
+    {{if .Telegram.Name}}
+    <div class="row-actions">
+      <a class="btn btn-outline" href="https://t.me/{{.Telegram.Name}}" target="_blank" rel="noopener noreferrer">@{{.Telegram.Name}} ↗</a>
+      <span class="note">{{if .Telegram.Custom}}Бот проекта{{else}}Бот сервера{{end}} · Подключено разработчиков — {{.Telegram.Linked}}</span>
+    </div>
+    {{if not .Telegram.Enabled}}<p class="alert">Уведомления выключены. Включите Telegram в <a href="/projects/{{$p.ID}}/reviews">настройках Code Review</a>.</p>{{end}}
+    {{end}}
+    <form method="post" action="/projects/{{$p.ID}}/settings/telegram" class="stack">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="field">{{if .Telegram.Custom}}Новый токен от BotFather{{else}}Токен от BotFather{{end}}
+        <input type="password" name="bot_token" autocomplete="new-password" spellcheck="false" required maxlength="150" placeholder="Вставьте токен бота">
+        <span class="hint">Создайте отдельного бота через /newbot в <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>. TeamPulse проверит токен, определит имя бота и сохранит токен в зашифрованном виде.</span>
+      </label>
+      {{if .Telegram.Linked}}<p class="note">При смене бота разработчикам потребуется новая персональная ссылка. Замена токена того же бота сохраняет привязки.</p>{{end}}
+      <div><button class="btn btn-accent">{{if .Telegram.Custom}}Проверить и обновить{{else}}Подключить бота{{end}}</button></div>
+    </form>
+    <p class="note">Для подключения откройте персональную ссылку из профиля разработчика и нажмите Start. Имя Telegram используется для отображения и не подтверждает доступ.</p>
+    {{if .Telegram.Custom}}
+    <details>
+      <summary>Отключить бота проекта</summary>
+      <form method="post" action="/projects/{{$p.ID}}/settings/telegram" class="stack">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label class="check"><input type="checkbox" name="disconnect" value="yes" required> Удалить токен и привязки чатов этого проекта. Если на сервере задан общий бот, он снова станет доступен.</label>
+        <div><button class="btn btn-danger">Отключить</button></div>
+      </form>
+    </details>
+    {{end}}
+  </div>
+</section>
+<section class="split" id="colors">
+  <header class="settings-section-heading">
+    <h2 class="display-s">Цвета статусов</h2>
+    <p class="note">Настройте цвет меток на доске проекта. Изменения видны в предпросмотре.</p>
+    <details class="status-help"><summary>Как определяется метка?</summary><p class="note">Метка определяется по названию столбца и состоянию карточки. Её можно выбрать в настройках столбца. Принятые задачи всегда отмечены как готовые.</p></details>
+  </header>
+  <form class="preferences status-card" method="post" action="/projects/{{$p.ID}}/settings/preferences">
+    <h3>Метки доски</h3>
+    <p class="note">Выберите цвет для каждого статуса.</p>
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="group" value="colors">
+    {{range .Colors}}
+    {{$color := or (index $p.BoardColors .Key) .Default}}
+    <div class="color-row" data-status-key="{{.Key}}">
+      <label id="status-name-{{.Key}}" for="hex-{{.Key}}"><i class="status-dot" aria-hidden="true"></i>{{.Title}}</label>
+      <input id="hex-{{.Key}}" name="{{.Key}}" value="{{$color}}" data-default="{{.Default}}" pattern="#[a-fA-F0-9]{6}" maxlength="7" required>
+      <input type="color" aria-label="Выбрать цвет · {{.Title}}" value="{{$color}}" list="palette">
+      <button hidden type="button" class="status-trigger" aria-label="Выбрать цвет · {{.Title}}" aria-expanded="false"><i aria-hidden="true"></i><span>{{$color}}</span><b aria-hidden="true">⌄</b></button>
+    </div>
+    {{end}}
+    <datalist id="palette">{{range .Colors}}<option value="{{.Default}}">{{end}}<option value="#975be4"><option value="#ef5862"></datalist>
+    <div class="status-actions"><button class="btn btn-accent">Сохранить</button> <button type="button" class="btn btn-outline" data-reset>Сбросить</button></div>
+  </form>
+  <aside class="status-card status-board-preview">
+    <h3>Предпросмотр доски</h3>
+    <p class="note">Пример отображения цветных меток.</p>
+    <div class="status-board-cells">{{range $i,$c := .Colors}}
+      <div class="status-mini" data-status-key="{{.Key}}"><span><i class="status-dot" aria-hidden="true"></i>{{.Title}}</span><b>ORB-24{{sum $i 1}}</b></div>
+    {{end}}</div>
+  </aside>
+  <template id="status-picker-template">
+    <div class="status-editor" role="group">
+      <strong>Выбрать цвет</strong>
+      <div class="status-spectrum" aria-hidden="true"><i></i></div>
+      <input type="range" class="status-hue" aria-label="Оттенок" min="0" max="359" step="1">
+      <label class="status-hex">HEX <input type="text" aria-label="Код цвета HEX" maxlength="7" spellcheck="false" autocomplete="off"></label>
+      <span class="status-editor-caption">Готовые цвета</span>
+      <div class="status-swatches" role="group" aria-label="Готовые цвета"></div>
+      <div class="status-actions"><button type="button" class="btn btn-accent" data-apply-color>Готово</button><button type="button" class="status-cancel">Отмена</button></div>
+    </div>
+  </template>
+</section>
+<section class="split" id="messages">
+  <header class="settings-section-heading">
+    <h2 class="display-s">Шаблон исходящего сообщения</h2>
+    <p class="note">Telegram · Предпросмотр на примере PR. Кнопки ревью добавятся автоматически. Пустое поле возвращает стандартный текст.</p>
+  </header>
+  <form class="preferences" method="post" action="/projects/{{$p.ID}}/settings/preferences">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="group" value="messages">
+    <label class="field">Тип уведомления<select>{{range .Notifications}}<option value="{{.Key}}">{{.Title}}</option>{{end}}</select></label>
+    {{range .Notifications}}<label class="field">Текст сообщения · {{.Title}}<textarea name="{{.Key}}" rows="8" maxlength="2000" placeholder="Стандартное сообщение">{{index $p.ReviewMessages .Key}}</textarea></label>{{end}}
+    <div>Вставить переменную<div class="quick">{{range .Variables}}<button type="button" data-variable="{{.}}">{{printf "{{%s}}" .}}</button>{{end}}</div></div>
+    <div><button class="btn btn-accent">Сохранить шаблоны</button> <button type="button" class="btn btn-outline" data-reset>Сбросить</button></div>
+  </form>
+  <aside class="settings-preview"><h3>Предпросмотр · пример</h3><div class="message-preview"><b>TeamPulse Bot</b><output aria-live="polite"></output><span class="example-pr" aria-label="Пример кнопки в Telegram: Открыть PR">Открыть PR ↗</span></div><p class="note">Это пример, сообщение не отправляется. Кнопки ревью добавляет бот.</p></aside>
+</section>
+
 
 <section class="split">
   <div class="split-side">
@@ -100,4 +202,5 @@
     <div class="span2"><button class="btn btn-danger btn-lg">Удалить проект</button></div>
   </form>
 </section>
+</div>
 {{end}}
