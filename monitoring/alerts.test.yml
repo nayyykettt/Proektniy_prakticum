@@ -1,0 +1,63 @@
+rule_files: [alerts.yml]
+evaluation_interval: 10s
+tests:
+  - name: responses exceed error threshold; target is up but database is not ready
+    interval: 10s
+    input_series:
+      - series: 'up{job="teampulse"}'
+        values: '1x36'
+      - series: 'teampulse_ready{job="teampulse"}'
+        values: '0x19 1x17'
+      - series: 'teampulse_http_requests_total{status="5xx"}'
+        values: '0+1x36'
+      - series: 'teampulse_http_requests_total{status="2xx"}'
+        values: '0+9x36'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TeamPulseNotReady
+        exp_alerts:
+          - exp_labels: {job: teampulse, severity: critical}
+            exp_annotations: {summary: Проверка готовности TeamPulse не проходит минуту}
+      - eval_time: 4m
+        alertname: TeamPulseNotReady
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TeamPulseUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TeamPulseServerErrors
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: Более 5% ответов с ошибкой сервера}
+  - name: exactly 5 percent does not breach the threshold
+    interval: 10s
+    input_series:
+      - series: 'teampulse_http_requests_total{status="5xx"}'
+        values: '0+1x36'
+      - series: 'teampulse_http_requests_total{status="2xx"}'
+        values: '0+19x36'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TeamPulseServerErrors
+        exp_alerts: []
+  - name: scraper down and a recorded import failure
+    interval: 10s
+    input_series:
+      - series: 'up{job="teampulse"}'
+        values: '0x15 1x15'
+      - series: 'teampulse_sync_duration_seconds_count{result="failed"}'
+        values: '0x3 1x27'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TeamPulseUnavailable
+        exp_alerts:
+          - exp_labels: {job: teampulse, severity: critical}
+            exp_annotations: {summary: Метрики TeamPulse недоступны минуту}
+      - eval_time: 3m
+        alertname: TeamPulseUnavailable
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: TeamPulseSyncFailure
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: Синхронизация завершилась ошибкой}

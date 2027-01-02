@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/provider"
 	"teampulse/internal/report"
 	"teampulse/internal/secure"
 )
@@ -23,8 +24,9 @@ func TestRealRepository(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	a := newApp(t, false)    // как в продакшене: только https, защита от SSRF
-	a.Cfg.MaxCommits = 20000 // Лимит по умолчанию в TeamPulse. У Cobra больше 1000 коммитов.
+	a := newApp(t, false) // как в продакшене: только https, защита от SSRF
+	a.Cfg.MaxCommits = 20000
+	a.Cfg.CloneTimeout = 2 * time.Minute
 
 	p, err := a.CreateProject(ctx, 0, ProjectInput{Name: "real", RepoURL: repoURL})
 	if err != nil {
@@ -34,7 +36,24 @@ func TestRealRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.NewCommits < 50 || res.Status != domain.SyncOK {
+	// Git history and the anonymous GitHub REST quota are independent.
+	if res.Status == domain.SyncPartial {
+		meta, e := a.Store.PullMeta(ctx, p.ID)
+		if e != nil || len(res.Warnings) != 1 {
+			t.Fatalf("неожиданный частичный результат: %+v %v", res, e)
+		}
+		switch {
+		case meta.RetryAt.After(time.Now()) && strings.Contains(res.Warnings[0], "лимит"):
+			t.Logf("GitHub REST ограничен до %s, проверяем Git и сохранённую историю", meta.RetryAt)
+		case res.Warnings[0] == provider.ErrPartialPulls.Error() && meta.Warning == res.Warnings[0]:
+			t.Log("Детали PR будут догружены следующим проходом; проверяем Git и сохранённую историю")
+		default:
+			t.Fatalf("неожиданный частичный результат: %+v", res)
+		}
+	} else if res.Status != domain.SyncOK {
+		t.Fatal(res.Status)
+	}
+	if res.NewCommits < 50 || res.Truncated || res.Skipped != 0 {
 		t.Fatalf("ожидалась полная загрузка истории: %+v", res)
 	}
 	t.Logf("загружено коммитов: %d за %s", res.NewCommits, res.Duration)

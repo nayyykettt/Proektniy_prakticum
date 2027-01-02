@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { launchChrome } = require("./chromium_process.cjs");
 const [base, project, emptyProject, bin] = process.argv.slice(2);
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -20,15 +20,11 @@ async function until(action, label, ms = timeout) {
 }
 async function run() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "tp-headless-"));
-  const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
-    "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-    "--disable-sync", "--disable-component-update", "--disable-extensions", "--mute-audio",
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
-    "about:blank"], {stdio:"ignore"});
+  // Match platforms where scrollbars reserve layout width, including CI.
+  const chrome = launchChrome(bin, profile, ["--disable-features=OverlayScrollbar"]);
   let socket;
   try {
-    const active = await until(async () => fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8"), "Chrome debugging port");
-    const port = active.trim().split("\n")[0];
+    const port = await chrome.debuggingPort();
     const tabs = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
     const tab = tabs.find(t => t.type === "page");
     assert.ok(tab);
@@ -134,6 +130,7 @@ async function run() {
     await require("./mobile_project_menu.cjs")({project, goto, value, wait, click, viewport, screenshot, send});
     // Actual navigation link clicks (not mocked routes): compare stable header
     // geometry across active tabs, dark/light theme, scroll and mobile menu.
+    let classicSamples=0;
     const headerBaseline = process.env.TEAMPULSE_NAV_AUDIT === "baseline";
     const headerFailures=[];
     const requireHeader=(condition,label,details)=>{if(!condition)headerFailures.push(label+(details?' '+JSON.stringify(details):''));};
@@ -142,7 +139,7 @@ async function run() {
     const headerGeometry=()=>value(`(()=>{const out={}; const add=(k,n)=>{if(!n)return;const r=n.getBoundingClientRect();if(r.width<=0||r.height<=0||getComputedStyle(n).visibility==='hidden')return;out[k]=[r.x,r.y,r.width,r.height].map(x=>Math.round(x*100)/100)};
       for(const [k,sel] of Object.entries({bar:'.topbar',inner:'.topbar-in',brand:'.topbar .brand',theme:'.topbar .theme',toggle:'.topbar .menu-toggle',nav:'.topbar .tabs',settings:'.topbar .user a',logout:'.topbar form[action="/logout"] button',main:'main'}))add(k,document.querySelector(sel));
       for(const a of document.querySelectorAll('.topbar .tabs a:not(.mobile-link)'))add('tab:'+a.textContent.trim(),a);
-      return {boxes:out,pwaHeight:document.querySelector(".pwa-tools")?.getBoundingClientRect().height||0,shift:window.__headerShift||[],scrollY,scrollHeight:document.documentElement.scrollHeight,windowHeight:innerHeight,position:getComputedStyle(document.querySelector('.topbar')).position,active:[...document.querySelectorAll('.topbar .tabs [aria-current]')].map(n=>n.textContent.trim())};
+      return {boxes:out,pwaHeight:document.querySelector(".pwa-tools")?.getBoundingClientRect().height||0,shift:window.__headerShift||[],scrollY,scrollHeight:document.documentElement.scrollHeight,windowHeight:innerHeight,scrollbarWidth:innerWidth-document.documentElement.clientWidth,position:getComputedStyle(document.querySelector('.topbar')).position,active:[...document.querySelectorAll('.topbar .tabs [aria-current]')].map(n=>n.textContent.trim())};
     })()`);
     const diffs=(a,b,keys,fields=[0,1,2,3])=>Object.fromEntries(keys.filter(k=>a[k]&&b[k]).map(k=>[k,Math.max(...fields.map(i=>Math.abs(a[k][i]-b[k][i]))) ]).filter(([,v])=>v>0.75));
     const headerMeasurements=[];
@@ -194,6 +191,10 @@ async function run() {
           await screenshot("kanban-"+width);
         }
         const closed=await headerGeometry();
+        if(width<=640 && closed.scrollHeight>closed.windowHeight+100){
+          classicSamples++;
+          requireHeader(closed.scrollbarWidth>0,"classic scrollbar exercised "+label+"@"+width,{width:closed.scrollbarWidth});
+        }
         let opened=null, afterScroll=null;
         requireHeader(closed.active.length===1&&closed.active[0]===label,"single active tab@"+width,label);
         requireHeader(closed.boxes.bar&&closed.boxes.brand,"header visible@"+width,label);
@@ -247,6 +248,7 @@ async function run() {
       }
       headerMeasurements.push({width,routeData});
     }
+    requireHeader(classicSamples>0,"at least one scrollable mobile page with a classic scrollbar");
     if(process.env.TEAMPULSE_BROWSER_SCREENSHOTS){
       await fs.mkdir(process.env.TEAMPULSE_BROWSER_SCREENSHOTS,{recursive:true});
       await fs.writeFile(path.join(process.env.TEAMPULSE_BROWSER_SCREENSHOTS,"header-measurements.json"),JSON.stringify({failures:headerFailures,measurements:headerMeasurements},null,2));
@@ -458,8 +460,7 @@ async function run() {
     console.log("PASS native Chromium: 6 auth routes, 3 project catalogs, 3 PR graph sizes, selection, local assignment, history, queue filters, manual/no-active fallback, mobile board scroll+4 dialogs+weights, CSRF/self-review/nonmember isolation; zero uncaught JS exceptions");
   } finally {
     if (socket) socket.close();
-    chrome.kill("SIGTERM");
-    await Promise.race([new Promise(resolve=>chrome.once("exit",resolve)),delay(2000)]);
+    await chrome.close();
     await fs.rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100}).catch(()=>{});
   }
 }

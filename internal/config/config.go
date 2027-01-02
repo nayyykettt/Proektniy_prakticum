@@ -23,10 +23,11 @@ type OAuthClient struct {
 // Config — все настройки сервиса. Источник — только переменные окружения,
 // чтобы одинаково работать локально, в Docker и на любом хостинге.
 type Config struct {
-	Addr     string // адрес HTTP-сервера
-	DataDir  string // каталог для БД и клонов репозиториев
-	DBPath   string
-	ReposDir string
+	MetricsPort int
+	Addr        string // адрес HTTP-сервера
+	DataDir     string // каталог для БД и клонов репозиториев
+	DBPath      string
+	ReposDir    string
 
 	AppSecret       []byte // ключ для шифрования токенов и подписи cookie
 	APIToken        string // сервисный Bearer-токен для JSON API (доступ ко всем проектам)
@@ -59,6 +60,10 @@ func Load() (*Config, error) {
 		ExcludePatterns: splitList(os.Getenv("EXCLUDE_PATTERNS")),
 	}
 	var errs []error
+	c.MetricsPort = envInt("METRICS_PORT", 0, &errs)
+	if c.MetricsPort < 0 || c.MetricsPort > 65535 {
+		errs = append(errs, errors.New("METRICS_PORT должен быть от 0 до 65535"))
+	}
 	c.OAuthBaseURL = strings.TrimRight(env("OAUTH_BASE_URL", "http://localhost:8080"), "/")
 	c.Google = OAuthClient{os.Getenv("GOOGLE_CLIENT_ID"), os.Getenv("GOOGLE_CLIENT_SECRET")}
 	c.GitHub = OAuthClient{os.Getenv("GITHUB_CLIENT_ID"), os.Getenv("GITHUB_CLIENT_SECRET")}
@@ -104,9 +109,8 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
-// loadSecret берёт APP_SECRET из окружения, иначе — из файла в DATA_DIR
-// (создаёт его при первом запуске), чтобы зашифрованные токены переживали рестарт.
-func loadSecret(dataDir string) ([]byte, error) {
+// ExistingSecret never creates a replacement key during backup or recovery.
+func ExistingSecret(dataDir string) ([]byte, error) {
 	if s := os.Getenv("APP_SECRET"); s != "" {
 		if len(s) < 16 {
 			return nil, errors.New("APP_SECRET должен быть не короче 16 символов")
@@ -119,9 +123,16 @@ func loadSecret(dataDir string) ([]byte, error) {
 	}
 	if b, err := os.ReadFile(path); err == nil {
 		return hexDecode(strings.TrimSpace(string(b)))
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else {
 		return nil, fmt.Errorf("чтение секрета: %w", err)
 	}
+}
+func loadSecret(dataDir string) ([]byte, error) {
+	key, err := ExistingSecret(dataDir)
+	if !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	path := filepath.Join(dataDir, "secret.key")
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return nil, err

@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/telemetry"
 )
 
 // Chain применяет middleware в порядке перечисления (первый — внешний).
@@ -68,18 +70,23 @@ func (s *statusWriter) WriteHeader(code int) {
 }
 
 // Logging пишет access-лог и перехватывает паники (сервис не падает из-за одного запроса).
-func Logging(log *slog.Logger) func(http.Handler) http.Handler {
+func Logging(log *slog.Logger, m *telemetry.Metrics) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			id := rand.Text()
+			w.Header().Set("X-Request-ID", id)
+			r = r.WithContext(telemetry.WithRequestID(r.Context(), id))
+			requestLog := log.With("request_id", id)
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			defer func() {
 				if rec := recover(); rec != nil {
-					log.Error("panic", "err", rec, "path", r.URL.Path, "stack", string(debug.Stack()))
+					requestLog.Error("panic", "route", r.Pattern, "stack", string(debug.Stack()))
 					http.Error(sw, "Внутренняя ошибка сервера", http.StatusInternalServerError)
 				}
-				if r.URL.Path != "/healthz" {
-					log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status,
+				m.HTTP(r.Pattern, sw.status, time.Since(start))
+				if r.URL.Path != "/healthz" && r.URL.Path != "/livez" && r.URL.Path != "/readyz" {
+					requestLog.Info("http", "route", r.Pattern, "status", sw.status,
 						"duration", time.Since(start).Round(time.Microsecond))
 				}
 			}()
@@ -121,7 +128,7 @@ func JSONError(w http.ResponseWriter, status int, msg string) {
 func Fail(w http.ResponseWriter, log *slog.Logger, err error) {
 	status, msg := StatusOf(err)
 	if status >= 500 {
-		log.Error("ошибка обработки запроса", "err", err)
+		log.Error("ошибка обработки запроса", "request_id", w.Header().Get("X-Request-ID"), "err", err)
 	}
 	JSONError(w, status, msg)
 }

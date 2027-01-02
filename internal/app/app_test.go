@@ -119,6 +119,11 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("повторная синхронизация должна быть инкрементальной: %+v", res)
 	}
 
+	clear(fake.assigned)
+	res, err = a.Sync(ctx, p.ID)
+	if err != nil || len(fake.assigned) != 0 || res.Assigned != 0 {
+		t.Fatalf("назначение продублировано: %v %v", fake.assigned, err)
+	}
 	d, err := a.Analyze(ctx, p.ID, DefaultPeriod(30, now), Scope{})
 	if err != nil {
 		t.Fatal(err)

@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/telemetry"
 )
 
 // IsRunning сообщает, идёт ли синхронизация проекта.
@@ -45,59 +47,139 @@ type SyncResult struct {
 	Duration      string   `json:"duration"`
 }
 
-// SyncAsync запускает синхронизацию в фоне.
-func (a *App) SyncAsync(id int64) error {
-	if _, err := a.Store.GetProject(context.Background(), id); err != nil {
+// StartSyncs runs once before HTTP and periodic workers. Only one process
+// may own the database. A durable running marker survives SIGKILL and SIGTERM.
+func (a *App) StartSyncs(ctx context.Context) error {
+	a.lifetime = ctx
+	projects, err := a.Store.ListProjects(ctx)
+	if err != nil {
 		return err
 	}
-	if !a.acquire(id) {
-		return domain.ErrSyncActive
-	}
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		defer a.release(id)
-		if _, err := a.syncLocked(context.Background(), id); err != nil {
-			a.Log.Warn("синхронизация завершилась с ошибкой", "project", id, "err", err)
+	for _, p := range projects {
+		if p.SyncStatus == domain.SyncRunning {
+			a.Log.Info("возобновление синхронизации", "project", p.ID)
+			if err := a.SyncAsync(p.ID); err != nil {
+				return err
+			}
 		}
-	}()
+	}
 	return nil
 }
 
-// Sync синхронизирует проект и ждёт результата.
-func (a *App) Sync(ctx context.Context, id int64) (SyncResult, error) {
+// beginSync persists acceptance before an asynchronous caller gets a response.
+// Keep the prior status for incremental provider reads.
+func (a *App) beginSync(ctx context.Context, id int64) (domain.Project, error) {
 	if !a.acquire(id) {
-		return SyncResult{}, domain.ErrSyncActive
+		return domain.Project{}, domain.ErrSyncActive
 	}
-	defer a.release(id)
-	return a.syncLocked(ctx, id)
+	p, err := a.Store.GetProject(ctx, id)
+	if err == nil {
+		err = a.Store.SetSyncState(ctx, id, domain.SyncRunning, "", "")
+	}
+	if err != nil {
+		a.release(id)
+		a.Log.Error("не удалось начать синхронизацию", "project", id, "err", err)
+	}
+	return p, err
 }
 
-func (a *App) syncLocked(ctx context.Context, id int64) (res SyncResult, err error) {
+func (a *App) SyncAsync(id int64) error {
+	return a.SyncAsyncRequest(id, "")
+}
+
+// SyncAsyncRequest carries only the request ID past the HTTP response.
+func (a *App) SyncAsyncRequest(id int64, requestID string) error {
+	ctx := telemetry.WithRequestID(a.lifetime, requestID)
+	p, err := a.beginSync(ctx, id)
+	if err != nil {
+		return err
+	}
+	a.wg.Go(func() {
+		if _, err := a.syncLocked(ctx, p); err != nil {
+			a.Log.Warn("синхронизация завершилась с ошибкой", "project", id, "err", err)
+		}
+	})
+	return nil
+}
+
+func (a *App) Sync(ctx context.Context, id int64) (SyncResult, error) {
+	p, err := a.beginSync(ctx, id)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	return a.syncLocked(ctx, p)
+}
+
+func (a *App) enterImport(ctx context.Context) error {
+	select {
+	case a.imports <- struct{}{}:
+		a.Telemetry.Enter()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (a *App) leaveImport() {
+	a.Telemetry.Leave()
+	<-a.imports
+}
+
+func (a *App) syncLocked(ctx context.Context, p domain.Project) (res SyncResult, err error) {
+	id := p.ID
+	defer a.release(id)
 	start := time.Now()
-	p, err := a.Store.GetProject(ctx, id)
+	log := a.Log.With("project", id)
+	if rid := telemetry.RequestID(ctx); rid != "" {
+		log = log.With("request_id", rid)
+	}
+	defer func() {
+		result := res.Status
+		if ctx.Err() != nil {
+			result = "cancelled"
+		}
+		a.Telemetry.Sync(result, time.Since(start))
+	}()
+	var head string
+	defer func() {
+		res.Duration = time.Since(start).Round(time.Millisecond).String()
+		if a.lifetime.Err() != nil && ctx.Err() != nil {
+			res.Status = domain.SyncRunning
+			err = ctx.Err()
+			log.Info("импорт продолжится при запуске")
+			return
+		}
+		msg := strings.Join(res.Warnings, "; ")
+		if err != nil {
+			res.Status = domain.SyncFailed
+			msg = err.Error()
+			log.Warn("ошибка синхронизации", "err", err)
+		}
+		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if e := a.Store.SetSyncState(final, id, res.Status, msg, head); e != nil {
+			log.Error("не записан итог синхронизации", "err", e)
+			res.Status = domain.SyncFailed
+			err = errors.Join(err, fmt.Errorf("сохранение итога синхронизации: %w", e))
+			return
+		}
+		log.Info("синхронизация завершена", "status", res.Status, "commits", res.NewCommits, "duration", res.Duration)
+	}()
+	if err = a.enterImport(ctx); err != nil {
+		return res, err
+	}
+	defer a.leaveImport()
+	log.Info("синхронизация начата")
+	head, err = a.syncGit(ctx, p, &res)
 	if err != nil {
 		return res, err
 	}
-	_ = a.Store.SetSyncState(ctx, id, domain.SyncRunning, "", "")
-	log := a.Log.With("project", id)
-	log.Info("синхронизация начата")
-
-	head, gitErr := a.syncGit(ctx, p, &res)
-	if gitErr != nil {
-		res.Status = domain.SyncFailed
-		_ = a.Store.SetSyncState(context.WithoutCancel(ctx), id, domain.SyncFailed, gitErr.Error(), "")
-		log.Warn("ошибка Git", "err", gitErr)
-		return res, gitErr
-	}
-
 	res.Status = domain.SyncOK
 	p.LastSyncedSHA = head
 
 	if provErr := a.syncProvider(ctx, p, &res); provErr != nil {
 		res.Status = domain.SyncPartial
 		res.Warnings = append(res.Warnings, provErr.Error())
-		log.Warn("ошибка Т1 Код", "err", provErr)
+		log.Warn("ошибка провайдера", "err", provErr)
 	}
 	if res.Truncated {
 		res.Status = domain.SyncPartial
@@ -106,10 +188,8 @@ func (a *App) syncLocked(ctx context.Context, id int64) (res SyncResult, err err
 	if res.Skipped > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("пропущено коммитов с некорректной датой: %d", res.Skipped))
 	}
-	syncErr := strings.Join(res.Warnings, "; ")
-	_ = a.Store.SetSyncState(context.WithoutCancel(ctx), id, res.Status, syncErr, head)
-	res.Duration = time.Since(start).Round(time.Millisecond).String()
-	log.Info("синхронизация завершена", "status", res.Status, "commits", res.NewCommits, "mrs", res.MergeRequests,
-		"issues", res.Issues, "duration", res.Duration)
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
 	return res, nil
 }

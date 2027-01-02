@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"teampulse/internal/domain"
@@ -12,53 +14,72 @@ import (
 
 func (a *App) syncProvider(ctx context.Context, p domain.Project, res *SyncResult) error {
 	if p.Provider != domain.ProviderT1Code {
-		if provider.NewGitHub(p.RepoURL, "") != nil {
-			if err := a.syncGitHub(ctx, p); err != nil {
-				res.Warnings = append(res.Warnings, err.Error())
-			} else {
-				prs, _, _, meta, metaErr := a.Store.Pulls(ctx, p.ID)
-				if metaErr == nil {
-					res.MergeRequests = len(prs)
-				}
-				token, err := a.Box.Decrypt(p.TokenEnc)
-				if err == nil && metaErr == nil {
-					gh := a.NewGitHub(p.RepoURL, token)
-					if reader, ok := gh.(interface {
-						FetchGitHubIssues(context.Context, time.Time) ([]domain.Issue, error)
-					}); ok {
-						started := time.Now().UTC()
-						since := started.AddDate(0, -3, 0)
-						if !meta.GitHubIssuesSyncedAt.IsZero() {
-							since = meta.GitHubIssuesSyncedAt.Add(-time.Hour)
-						}
-						bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
-						issues, e := reader.FetchGitHubIssues(bounded, since)
-						cancel()
-						if e == nil {
-							e = a.Store.SaveIssues(ctx, p.ID, issues)
-						}
-						if e != nil {
-							res.Warnings = append(res.Warnings, "GitHub Issues: "+e.Error())
-						} else {
-							res.Issues = len(issues)
-							meta.GitHubIssuesSyncedAt = started
-							if e := a.Store.SavePulls(ctx, p.ID, nil, meta); e != nil {
-								res.Warnings = append(res.Warnings, "GitHub Issues: "+e.Error())
-							}
-						}
-					}
-				}
+		if provider.NewGitHub(p.RepoURL, "") == nil {
+			return nil
+		}
+		prErr := a.syncGitHub(ctx, p)
+		if prErr != nil && !errors.Is(prErr, provider.ErrPartialPulls) {
+			return prErr
+		}
+		prs, _, _, meta, err := a.Store.Pulls(ctx, p.ID)
+		if err != nil {
+			return err
+		}
+		res.MergeRequests = len(prs)
+		if meta.RetryAt.After(time.Now()) {
+			return quotaWait(meta.RetryAt)
+		}
+		token, err := a.Box.Decrypt(p.TokenEnc)
+		if err != nil {
+			return err
+		}
+		gh := a.NewGitHub(p.RepoURL, token)
+		reader, ok := gh.(interface {
+			FetchGitHubIssues(context.Context, time.Time) ([]domain.Issue, error)
+		})
+		if !ok {
+			return prErr
+		}
+		started := time.Now().UTC()
+		since := started.AddDate(0, -3, 0)
+		if !meta.GitHubIssuesSyncedAt.IsZero() {
+			since = meta.GitHubIssuesSyncedAt.Add(-time.Hour)
+		}
+		bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		issues, err := reader.FetchGitHubIssues(bounded, since)
+		if next := gh.RetryAt(); next.After(time.Now()) {
+			meta.RetryAt = next
+			if e := a.Store.SavePulls(ctx, p.ID, nil, meta); e != nil {
+				return e
+			}
+			if err != nil {
+				return quotaWait(next)
 			}
 		}
-		return nil
+		if err != nil {
+			return fmt.Errorf("GitHub Issues: %w", err)
+		}
+		if err := a.Store.SaveIssues(ctx, p.ID, issues); err != nil {
+			return err
+		}
+		res.Issues = len(issues)
+		meta.GitHubIssuesSyncedAt = started
+		if err := a.Store.SavePulls(ctx, p.ID, nil, meta); err != nil {
+			return err
+		}
+		return prErr
 	}
 	token, err := a.Box.Decrypt(p.TokenEnc)
 	if err != nil {
 		return err
 	}
 	prov, err := a.NewProvider(p, token)
-	if err != nil || prov == nil {
+	if err != nil {
 		return err
+	}
+	if prov == nil {
+		return invalid("не удалось создать клиент Т1 Код")
 	}
 	// Инкрементально: всё, что менялось с прошлой успешной синхронизации (с запасом в сутки).
 	var since time.Time
@@ -73,9 +94,6 @@ func (a *App) syncProvider(ctx context.Context, p domain.Project, res *SyncResul
 	if err != nil {
 		return err
 	}
-	if err := a.Store.SaveMergeRequests(ctx, p.ID, mrs); err != nil {
-		return err
-	}
 	if err := a.cacheT1(ctx, p.ID, mrs, prov); err != nil {
 		return err
 	}
@@ -88,17 +106,18 @@ func (a *App) syncProvider(ctx context.Context, p domain.Project, res *SyncResul
 	}
 	res.MergeRequests, res.Issues = len(mrs), len(issues)
 	if a.Cfg.AutoAssign {
-		res.Assigned = a.autoAssign(ctx, p, prov)
+		res.Assigned, err = a.autoAssign(ctx, p, prov)
+		return err
 	}
 	return nil
 }
 
 // autoAssign назначает неназначенные задачи лучшему кандидату (Zerocracy).
-func (a *App) autoAssign(ctx context.Context, p domain.Project, prov provider.Provider) int {
+func (a *App) autoAssign(ctx context.Context, p domain.Project, prov provider.Provider) (int, error) {
 	now := time.Now()
 	ds, err := a.Store.LoadWindow(ctx, p.ID, now.Add(-zerocracy.ActiveWindow), now.Add(time.Second), false)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	ds = metrics.WithoutBots(ds)
 	assigned := 0
@@ -107,12 +126,21 @@ func (a *App) autoAssign(ctx context.Context, p domain.Project, prov provider.Pr
 			continue
 		}
 		c := s.Candidates[0]
-		if err := prov.AssignIssue(ctx, s.IssueIID, c.Login); err != nil {
-			a.Log.Warn("автоназначение не удалось", "project", p.ID, "issue", s.IssueIID, "err", err)
+		reserved, err := a.Store.ReserveAssignment(ctx, p.ID, s.IssueIID)
+		if err != nil {
+			return assigned, err
+		}
+		if !reserved {
 			continue
+		}
+		if err := prov.AssignIssue(ctx, s.IssueIID, c.Login); err != nil {
+			return assigned, fmt.Errorf("проверьте назначение задачи #%d в Т1 Код: %w", s.IssueIID, err)
+		}
+		if err := a.Store.ConfirmAssignment(ctx, p.ID, s.IssueIID); err != nil {
+			return assigned, err
 		}
 		a.Log.Info("задача назначена автоматически", "project", p.ID, "issue", s.IssueIID, "login", c.Login)
 		assigned++
 	}
-	return assigned
+	return assigned, nil
 }

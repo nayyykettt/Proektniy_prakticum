@@ -2,6 +2,11 @@
 
 | Путь | Содержимое |
 |---|---|
+| [CI/CD](docs/ci-cd.md), [GitHub Actions](.github/workflows/ci.yml), [скрипты](scripts/) | Проверки, публикация образа, обновление и откат тестового стенда |
+| [Мониторинг](docs/monitoring.md), [телеметрия](internal/telemetry/), [профиль Compose](monitoring/) | Prometheus, Grafana, технические метрики и оповещения |
+| [Резервирование](docs/recovery.md), [CLI](cmd/teampulse/backup.go), [снимок SQLite](internal/storage/backup.go) | Создание, проверка и восстановление |
+| [ADR](docs/decisions.md), [синхронизация](docs/sync.md), [матрица отказов](docs/failure-tests.md) | Решения, гарантии, аварийные сценарии |
+| [Нагрузка](docs/load.md), [тестовый стенд](internal/server/load_test.go) | Генерация данных, замеры и профилирование |
 | [README.md](README.md) | Установка и работа с TeamPulse |
 | [cmd/teampulse/](cmd/teampulse/) | Точка входа сервера и CLI |
 | [internal/web/](internal/web/), [internal/api/](internal/api/), [internal/server/](internal/server/) | Веб-интерфейс, REST API и HTTP-сервер |

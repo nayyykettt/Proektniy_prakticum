@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -239,7 +242,8 @@ func (s *Store) SaveIssues(ctx context.Context, projectID int64, issues []domain
 				(project_id, iid, title, labels, state, author_login, assignee_id, created_at, closed_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(project_id, iid) DO UPDATE SET title=excluded.title, labels=excluded.labels,
-					state=excluded.state, assignee_id=excluded.assignee_id, closed_at=excluded.closed_at`,
+					state=excluded.state, assignee_id=excluded.assignee_id, closed_at=excluded.closed_at,
+                    auto_assignment=CASE WHEN excluded.assignee_id IS NULL THEN issues.auto_assignment ELSE '' END`,
 				projectID, is.IID, is.Title, string(labels), is.State, is.AuthorLogin, assignee, unix(is.CreatedAt), unixPtr(is.ClosedAt))
 			if err != nil {
 				return err
@@ -273,15 +277,11 @@ func (s *Store) LoadWindow(ctx context.Context, projectID int64, from, to time.T
 	for _, a := range authors {
 		ds.Authors[a.ID] = a
 	}
-	if ds.Commits, err = s.loadCommits(ctx, projectID, from, to); err != nil {
+	history, err := s.readHistory(ctx, projectID, from, to, ownership)
+	if err != nil {
 		return nil, err
 	}
-	if ownership && !from.IsZero() {
-		ds.EarlierChanges, err = s.earlierChanges(ctx, projectID, from, ds.Commits)
-		if err != nil {
-			return nil, err
-		}
-	}
+	ds.Commits, ds.EarlierChanges = history.commits, history.earlier
 	if ds.MergeRequests, err = s.loadMRs(ctx, projectID, to); err != nil {
 		return nil, err
 	}
@@ -298,12 +298,71 @@ func (s *Store) LoadWindow(ctx context.Context, projectID int64, from, to time.T
 	return ds, nil
 }
 
-func (s *Store) earlierChanges(ctx context.Context, id int64, from time.Time, commits []domain.Commit) ([]domain.FileTotal, error) {
+type gitHistory struct {
+	commits []domain.Commit
+	earlier []domain.FileTotal
+}
+
+// Combine only overlapping reads. Callers may filter, sort or edit their own
+// slices. No result is retained after the in-flight query completes.
+func (s *Store) readHistory(ctx context.Context, id int64, from, to time.Time, ownership bool) (gitHistory, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return gitHistory{}, err
+		}
+		key := fmt.Sprintf("%d/%d/%d/%t/%d", id, unix(from), unix(to), ownership, s.writeEpoch.Load())
+		ch := s.historyReads.DoChan(key, func() (any, error) {
+			tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if err != nil {
+				return nil, err
+			}
+			defer tx.Rollback()
+			h := gitHistory{}
+			h.commits, err = loadCommits(ctx, tx, id, from, to)
+			if err == nil && ownership && !from.IsZero() {
+				h.earlier, err = earlierChanges(ctx, tx, id, from, h.commits)
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return h, err
+		})
+		select {
+		case <-ctx.Done():
+			return gitHistory{}, ctx.Err()
+		case result := <-ch:
+			if result.Err != nil {
+				// If the initiating request was cancelled, remaining callers retry
+				// against their own deadline.
+				if result.Shared && (errors.Is(result.Err, context.Canceled) || errors.Is(result.Err, context.DeadlineExceeded)) {
+					continue
+				}
+				return gitHistory{}, result.Err
+			}
+			h := result.Val.(gitHistory)
+			if result.Shared {
+				h.commits = slices.Clone(h.commits)
+				for i := range h.commits {
+					h.commits[i].Files = slices.Clone(h.commits[i].Files)
+				}
+				h.earlier = slices.Clone(h.earlier)
+			}
+			return h, nil
+		}
+	}
+}
+
+const earlierChangesSQL = `SELECT f.path,c.author_id,sum(f.additions+f.deletions)
+        FROM commits c CROSS JOIN file_changes f USING(project_id,sha)
+        WHERE c.project_id=? AND c.authored_at<? AND c.is_merge=0 AND f.excluded=0
+        GROUP BY f.path,c.author_id`
+
+func earlierChanges(ctx context.Context, tx *sql.Tx, id int64, from time.Time, commits []domain.Commit) ([]domain.FileTotal, error) {
 	if len(commits) == 0 {
 		return nil, nil
 	}
 	var earlier bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM commits WHERE project_id=? AND authored_at<?)`, id, unix(from)).Scan(&earlier); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM commits WHERE project_id=? AND authored_at<?)`, id, unix(from)).Scan(&earlier); err != nil {
 		return nil, err
 	}
 	if !earlier {
@@ -322,10 +381,7 @@ func (s *Store) earlierChanges(ctx context.Context, id int64, from time.Time, co
 	}
 	// Один обход ранних коммитов по времени и правок по SHA. Фильтруем
 	// агрегаты в Go, чтобы SQLite не повторяла обход для каждого пути.
-	rows, err := s.db.QueryContext(ctx, `SELECT f.path,c.author_id,sum(f.additions+f.deletions)
-        FROM commits c CROSS JOIN file_changes f USING(project_id,sha)
-        WHERE c.project_id=? AND c.authored_at<? AND c.is_merge=0 AND f.excluded=0
-        GROUP BY f.path,c.author_id`, id, unix(from))
+	rows, err := tx.QueryContext(ctx, earlierChangesSQL, id, unix(from))
 	if err != nil {
 		return nil, err
 	}
@@ -343,16 +399,23 @@ func (s *Store) earlierChanges(ctx context.Context, id int64, from time.Time, co
 	return totals, rows.Err()
 }
 
-func (s *Store) loadCommits(ctx context.Context, projectID int64, from, to time.Time) ([]domain.Commit, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT sha, author_id, authored_at, tz_offset, message, is_merge,
+func loadCommits(ctx context.Context, tx *sql.Tx, projectID int64, from, to time.Time) ([]domain.Commit, error) {
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM commits WHERE project_id=? AND authored_at>=? AND authored_at<?", projectID, unix(from), unix(to)).Scan(&count); err != nil {
+		return nil, err
+	}
+	if count == 0 {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT sha, author_id, authored_at, tz_offset, message, is_merge,
 		additions, deletions, files_changed FROM commits WHERE project_id=? AND authored_at >= ? AND authored_at < ? ORDER BY authored_at, sha`,
 		projectID, unix(from), unix(to))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var commits []domain.Commit
-	idx := map[string]int{}
+	commits := make([]domain.Commit, 0, count)
+	idx := make(map[string]int, count)
 	for rows.Next() {
 		var c domain.Commit
 		var at int64
@@ -368,7 +431,7 @@ func (s *Store) loadCommits(ctx context.Context, projectID int64, from, to time.
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	frows, err := s.db.QueryContext(ctx, `SELECT f.sha, f.path, f.additions, f.deletions, f.is_test, f.excluded
+	frows, err := tx.QueryContext(ctx, `SELECT f.sha, f.path, f.additions, f.deletions, f.is_test, f.excluded, f.previous_path, f.change_kind, f.binary_file
         FROM commits c JOIN file_changes f USING(project_id,sha)
         WHERE c.project_id=? AND c.authored_at>=? AND c.authored_at<?
         ORDER BY c.authored_at,c.sha,f.path`, projectID, unix(from), unix(to))
@@ -379,7 +442,7 @@ func (s *Store) loadCommits(ctx context.Context, projectID int64, from, to time.
 	for frows.Next() {
 		var sha string
 		var f domain.FileChange
-		if err := frows.Scan(&sha, &f.Path, &f.Additions, &f.Deletions, &f.IsTest, &f.Excluded); err != nil {
+		if err := frows.Scan(&sha, &f.Path, &f.Additions, &f.Deletions, &f.IsTest, &f.Excluded, &f.PreviousPath, &f.Kind, &f.Binary); err != nil {
 			return nil, err
 		}
 		if i, ok := idx[sha]; ok {
@@ -495,4 +558,35 @@ func (s *Store) loadIssues(ctx context.Context, projectID int64, to time.Time) (
 		out = append(out, is)
 	}
 	return out, rows.Err()
+}
+
+// ReserveAssignment prevents replay after a lost response or process crash.
+// Only a later observation of an assignee clears the reservation.
+func (s *Store) ReserveAssignment(ctx context.Context, project int64, iid int) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE issues SET auto_assignment='pending'
+ WHERE project_id=? AND iid=? AND assignee_id IS NULL AND auto_assignment=''`, project, iid)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n > 0 {
+		return n > 0, err
+	}
+	var pending bool
+	if err := s.db.QueryRowContext(ctx, `SELECT auto_assignment='pending' FROM issues WHERE project_id=? AND iid=?`, project, iid).Scan(&pending); err != nil {
+		return false, err
+	}
+	if pending {
+		return false, fmt.Errorf("проверьте вручную назначение задачи #%d в Т1 Код", iid)
+	}
+	return false, nil
+}
+
+func (s *Store) ConfirmAssignment(ctx context.Context, project int64, iid int) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE issues SET auto_assignment='sent'
+ WHERE project_id=? AND iid=? AND auto_assignment='pending'`, project, iid)
+	if err != nil {
+		return err
+	}
+	return mustAffect(res)
 }

@@ -16,9 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"teampulse/internal/secure"
-
+	"golang.org/x/sync/singleflight"
 	_ "modernc.org/sqlite"
+
+	"teampulse/internal/secure"
 )
 
 //go:embed migrations/*.sql
@@ -28,6 +29,8 @@ var migrations embed.FS
 type Store struct {
 	db                 *sql.DB
 	defaultScorePolicy atomic.Value
+	historyReads       singleflight.Group
+	writeEpoch         atomic.Uint64
 }
 
 // Open открывает (или создаёт) базу и применяет миграции.
@@ -57,7 +60,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		dbPath = "/" + dbPath
 	}
 	uri := url.URL{Scheme: "file", Path: dbPath, RawQuery: url.Values{
-		"_pragma": {"foreign_keys(1)", "trusted_schema(0)", "journal_mode(WAL)", "busy_timeout(10000)", "synchronous(NORMAL)"},
+		// Claim the writer before reading aliases. A deferred read transaction
+		// cannot wait for a write upgrade after another writer changes its snapshot.
+		"_txlock": {"immediate"},
+		"_pragma": {"busy_timeout(10000)", "foreign_keys(1)", "trusted_schema(0)", "journal_mode(WAL)", "synchronous(NORMAL)"},
 	}.Encode()}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
@@ -154,7 +160,12 @@ func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 		_ = tx.Rollback()
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// A new request must not join a read started before a completed import or author merge.
+	s.writeEpoch.Add(1)
+	return nil
 }
 
 // Хелперы преобразования времени: в БД — Unix-секунды, NULL для отсутствующих.
@@ -184,3 +195,6 @@ func boolInt(b bool) int {
 	}
 	return 0
 }
+
+// Stats exposes pool counters without exposing the underlying database.
+func (s *Store) Stats() sql.DBStats { return s.db.Stats() }

@@ -160,9 +160,10 @@ func (a *App) UpdateProject(ctx context.Context, id int64, in ProjectInput) (dom
 
 // DeleteProject удаляет проект, его данные и клон.
 func (a *App) DeleteProject(ctx context.Context, id int64) error {
-	if a.IsRunning(id) {
+	if !a.acquire(id) {
 		return domain.ErrSyncActive
 	}
+	defer a.release(id)
 	if err := a.Store.DeleteProject(ctx, id); err != nil {
 		return err
 	}

@@ -64,7 +64,17 @@ func TestRememberReopenBrowser(t *testing.T) {
 				cmd := exec.CommandContext(ctx, bin, "--headless", "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions", "--mute-audio", "--password-store=basic", "--use-mock-keychain", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "--dump-dom", srv.URL+path)
 				out, err := cmd.Output()
 				if err != nil {
-					t.Fatalf("headless process: %v", err)
+					if exit, ok := err.(*exec.ExitError); ok {
+						// Output records stderr on failure. Preserve both the first
+						// startup diagnostics and final fatal message without flooding CI.
+						stderr := string(exit.Stderr)
+						const limit = 8192
+						if len(stderr) > limit {
+							stderr = stderr[:limit/2] + "\n... stderr truncated ...\n" + stderr[len(stderr)-limit/2:]
+						}
+						t.Fatalf("%s: headless process: %v\nChromium stderr:\n%s", path, err, stderr)
+					}
+					t.Fatalf("%s: headless process: %v", path, err)
 				}
 				if !strings.Contains(string(out), "RESTART_PROBE_"+strconv.Itoa(want)+" MARKER_"+strconv.FormatBool(marker)) {
 					t.Fatalf("%s: want HTTP %d and marker present=%t; got %.350s", path, want, marker, out)

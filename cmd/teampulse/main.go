@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -42,6 +43,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	switch cmd {
+	case "backup", "verify", "restore":
+		if err := snapshotCmd(ctx, cmd, args); err != nil {
+			log.Error(cmd, "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	a, closeFn, err := setup(ctx, log)
 	if err != nil {
 		log.Error("запуск", "err", err)
@@ -57,7 +66,7 @@ func main() {
 	case "report":
 		err = reportCmd(ctx, a, args)
 	default:
-		err = fmt.Errorf("неизвестная команда %q (serve | sync | report)", cmd)
+		err = fmt.Errorf("неизвестная команда %q (serve | sync | report | backup | verify | restore)", cmd)
 	}
 	if err != nil {
 		log.Error(cmd, "err", err)
@@ -88,42 +97,57 @@ func setup(ctx context.Context, log *slog.Logger) (*app.App, func(), error) {
 }
 
 func serve(ctx context.Context, a *app.App) error {
-	if err := a.Store.ResetRunningSyncs(ctx); err != nil {
-		return err
-	}
+	ctx, stop := context.WithCancel(ctx)
+	defer func() { stop(); a.Wait() }()
 	handler, err := server.New(a, server.NewAuth(a))
 	if err != nil {
 		return err
 	}
 	srv := &http.Server{
 		Addr: a.Cfg.Addr, Handler: handler,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		MaxHeaderBytes: 64 << 10,
 		WriteTimeout:   2 * time.Minute, IdleTimeout: 2 * time.Minute,
 	}
+	if err := a.StartSyncs(ctx); err != nil {
+		return err
+	}
 	a.StartReviews(ctx)
-	go scheduler.Run(ctx, a, time.Minute)
+	done := make(chan struct{})
+	go func() { defer close(done); scheduler.Run(ctx, a, time.Minute) }()
+	defer func() { stop(); <-done }()
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
+	if a.Cfg.MetricsPort != 0 {
+		metrics := &http.Server{
+			Addr:              fmt.Sprintf("127.0.0.1:%d", a.Cfg.MetricsPort),
+			Handler:           a.Telemetry.Handler(),
+			ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second,
+		}
+		defer metrics.Close()
+		go func() { errCh <- metrics.ListenAndServe() }()
+	}
+	defer srv.Close()
 	go func() {
 		a.Log.Info("TeamPulse запущен", "addr", a.Cfg.Addr)
 		errCh <- srv.ListenAndServe()
 	}()
+	var serveErr error
 	select {
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+			serveErr = err
 		}
 	case <-ctx.Done():
-		a.Log.Info("остановка…")
-		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			return err
-		}
-		a.Wait()
 	}
-	return nil
+	// A listener failure must drain in-flight handlers just like a signal;
+	// otherwise their final database writes may race with Store.Close.
+	stop()
+	a.Log.Info("остановка…")
+	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return errors.Join(serveErr, srv.Shutdown(shutdown))
 }
 
 func syncCmd(ctx context.Context, a *app.App, args []string) error {

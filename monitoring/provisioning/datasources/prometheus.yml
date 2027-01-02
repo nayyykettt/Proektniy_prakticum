@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: TeamPulse Prometheus
+    uid: teampulse-prom
+    type: prometheus
+    access: proxy
+    url: http://teampulse:9090
+    isDefault: true
+    editable: false

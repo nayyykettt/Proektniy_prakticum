@@ -35,9 +35,9 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	dir := t.TempDir()
-	cfg := &config.Config{ReposDir: filepath.Join(dir, "repos"), AllowLocalRepos: true, MaxCommits: 1000,
+	cfg := &config.Config{DBPath: filepath.Join(dir, "db"), ReposDir: filepath.Join(dir, "repos"), AllowLocalRepos: true, MaxCommits: 1000,
 		CloneTimeout: time.Minute, WorkdayStart: 9, WorkdayEnd: 19, APIToken: "api-token"}
-	store, err := storage.Open(context.Background(), filepath.Join(dir, "db"))
+	store, err := storage.Open(context.Background(), cfg.DBPath)
 	if err != nil {
 		t.Fatal(err)
 	}

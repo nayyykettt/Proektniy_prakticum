@@ -16,6 +16,7 @@ import (
 	"teampulse/internal/gitparse"
 	"teampulse/internal/httpx"
 	"teampulse/internal/metrics"
+	"teampulse/internal/telemetry"
 )
 
 type indexView struct {
@@ -169,7 +170,10 @@ func (h *Handler) createProject(w http.ResponseWriter, r *http.Request) {
 		h.renderNewProject(w, r, status, in, msg)
 		return
 	}
-	_ = h.App.SyncAsync(p.ID)
+	if err := h.App.SyncAsyncRequest(p.ID, telemetry.RequestID(r.Context())); err != nil && !errors.Is(err, domain.ErrSyncActive) {
+		h.fail(w, r, err)
+		return
+	}
 	redirect(w, r, fmt.Sprintf("/projects/%d", p.ID), "created")
 }
 
@@ -178,7 +182,7 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.App.SyncAsync(p.ID); err != nil && !errors.Is(err, domain.ErrSyncActive) {
+	if err := h.App.SyncAsyncRequest(p.ID, telemetry.RequestID(r.Context())); err != nil && !errors.Is(err, domain.ErrSyncActive) {
 		h.fail(w, r, err)
 		return
 	}

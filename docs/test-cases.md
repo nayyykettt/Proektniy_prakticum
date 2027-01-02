@@ -2,7 +2,7 @@
 
 Автотесты запускаются командой `make test` (`go vet` + `go test -race ./...`), интеграционный — `make test-integration` (нужен интернет). Обозначения типа: **auto** — есть автотест, **manual** — проверяется вручную. Формат ссылки: `файл::Тест`. Пути — от корня репозитория.
 
-Связанные документы: [MVP и истории](mvp-and-user-stories.md) · [backlog](backlog.md) · [безопасность](security.md).
+Связанные документы: [матрица аварийных сценариев](failure-tests.md) · [MVP и истории](mvp-and-user-stories.md) · [backlog](backlog.md) · [безопасность](security.md).
 
 ## 1. Сбор данных и Git
 
@@ -48,8 +48,8 @@
 
 | ID | Область | Предусловия | Шаги | Ожидаемый результат | Тип | Автотест |
 |---|---|---|---|---|---|---|
-| TC-26 | Начисление баллов | Политика по умолчанию, MR/ревью/задачи | Evaluate | Баллы и breakdown по политике, штрафы применены | auto | internal/zerocracy/zerocracy_test.go::TestEvaluate |
-| TC-27 | Воспроизводимость журнала | Те же входные данные | Evaluate дважды | Журнал одинаков | auto | internal/zerocracy/zerocracy_test.go::TestEvaluate |
+| TC-26 | Начисление баллов | MR, ревью, закрытые и просроченные задачи без приёмки | Рассчитать вклад, затем добавить записи о приёмке | Активность сама даёт 0 баллов; принятые и исторические баллы учтены раздельно, просрочка не является штрафом | auto | internal/zerocracy/zerocracy_test.go::TestEvaluate |
+| TC-27 | Нет переоценки прошлого | Принятый результат с зафиксированным бюджетом | Повторно вызвать Evaluate с другими весами политики | Баллы уже принятого результата и общий итог прежние | auto | internal/zerocracy/zerocracy_test.go::TestEvaluate |
 | TC-28 | Подбор исполнителей | Открытые задачи, разная загрузка | Suggest | Кандидаты отсортированы по счёту, есть причина | auto | internal/zerocracy/zerocracy_test.go::TestSuggest |
 | TC-29 | Загрузка политики | JSON с частичными полями; битый JSON | LoadPolicy | Пропущенные поля — по умолчанию; битый файл — ошибка | auto | internal/zerocracy/zerocracy_test.go::TestLoadPolicy |
 
@@ -83,7 +83,7 @@
 | TC-43 | Неверный формат даты | — | `from=10.09.2026` | Ошибка формата | auto | internal/app/app_test.go::TestParsePeriod |
 | TC-44 | Период по умолчанию | — | Пустые from/to | 30 дней до сегодня | auto | internal/app/app_test.go::TestParsePeriod |
 | TC-45 | Команды | Проект с авторами | Создать, изменить, удалить команду; фильтр на дашборде | Метрики считаются по составу команды | auto | internal/storage/storage_test.go::TestTeamsAndReports; internal/metrics/metrics_test.go::TestTeamFilterAndAuthors |
-| TC-46 | Объединение авторов | Два e-mail одного человека | Объединить в настройках | Один автор во всех метриках, связки Git/провайдер сохранены | auto | internal/storage/storage_test.go::TestAuthorIdentityLinksGitAndProvider |
+| TC-46 | Объединение авторов | Два e-mail одного человека | Объединить в настройках | Один автор во всех метриках, связки Git/провайдер сохранены | auto | internal/storage/storage_test.go::TestAuthorIdentityRequiresExplicitGitProviderLink |
 | TC-47 | CRUD проекта | — | Создать, прочитать, обновить, удалить | Каскадное удаление данных | auto | internal/storage/storage_test.go::TestProjectCRUD |
 
 ## 8. Планировщик, UI, эксплуатация
@@ -133,10 +133,12 @@
 
 `make test` проверяет Go и HTTP с `-race`. Тесты интерфейса используют временную базу и синтетические репозитории. Действия не отправляются внешним провайдерам.
 
-Для запуска подойдут Node.js 22+ и jsdom 26. При установке jsdom вне проекта укажите в `NODE_PATH` путь к каталогу `node_modules`. Если пропустить `TEAMPULSE_CHROME_BIN`, выполнятся только сценарии jsdom.
+Используйте Node.js из `.nvmrc`. Полный прогон требует обоих браузеров. Для выборочной локальной проверки можно вызвать `make test-ui` с переменными `TEAMPULSE_CHROME_BIN` и `TEAMPULSE_FIREFOX_BIN`. Сценарии без пути к соответствующему браузеру будут пропущены.
 
 ```sh
-NODE_PATH=/path/to/node_modules TEAMPULSE_CHROME_BIN=/path/to/chromium make test-ui
+npm ci --ignore-scripts
+./node_modules/.bin/playwright install --no-shell chromium firefox
+make test-ui-ci
 ```
 
 Проверяем первый активный PR, режим без активных PR, историю и переименования файлов, запоздалые ответы при смене режима, очередь и диалог назначения. Также проверяем сохранение периода и команды при переходах, обе темы, каталог и доску на узких экранах, формы входа и регистрации, CSRF и изоляцию проектов.

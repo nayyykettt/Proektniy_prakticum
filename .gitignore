@@ -33,4 +33,4 @@ Thumbs.db
 /.vscode/
 /DESIGN.md
 /AGENTS.md
-
+node_modules/

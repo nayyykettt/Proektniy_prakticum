@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { launchChrome } = require("./chromium_process.cjs");
 const [base, bin] = process.argv.slice(2);
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -30,15 +30,10 @@ async function run() {
   }
 }
 async function launch(profile,cold) {
-  const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
-    "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-    "--disable-sync", "--disable-component-update", "--disable-extensions", "--mute-audio",
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
-    "about:blank"], {stdio:"ignore"});
+  const chrome = launchChrome(bin, profile);
   let socket,inspect;
   try {
-    const active = await until(async () => fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8"), "Chrome debugging port");
-    const port = active.trim().split("\n")[0];
+    const port = await chrome.debuggingPort();
     const tabs = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
     const tab = tabs.find(t => t.type === "page");
     assert.ok(tab);
@@ -90,6 +85,14 @@ async function launch(profile,cold) {
       await value(`document.querySelector('[name=login]').value='${user}';document.querySelector('[name=password]').value='${password}';document.querySelector('form').requestSubmit()`);
       await wait("location.pathname==='/' && !!document.querySelector('#tp-panel')","login");
     };
+    const checkPersistentCookies = async stage => {
+      // Never output the cookie values. The offline view needs the persistent
+      // tp_view marker, and online replay after restart needs tp_session.
+      const {cookies} = await send("Network.getCookies",{urls:[base]});
+      const persistent = name => cookies.some(c=>c.name===name && !c.session && c.expires > Date.now()/1000);
+      assert.deepEqual({session:persistent("tp_session"), view:persistent("tp_view")},
+        {session:true, view:true}, stage + " persistent cookies");
+    };
     if (!cold) {
       // Cold restart requires explicit persistent sign-in. Other fixture
       // users continue to exercise normal browser-session authentication.
@@ -109,10 +112,24 @@ async function launch(profile,cold) {
       await wait("document.querySelector('#tp-ready')?.textContent.includes('Готово') && document.querySelector('.pwa-action:last-child').hidden && !document.querySelector('#tp-panel').open","update activated");
       await fetch(base+"/test/break");
       await click("#tp-sync");
-      await wait("document.querySelector('#tp-status').textContent.includes('Ошибка')","interrupted transfer");
-      await fetch(base+"/test/disconnect");
+      await wait("document.querySelector('#tp-status').textContent.includes('Ошибка') && !document.querySelector('#tp-sync').disabled","interrupted transfer settled");
+      // The old snapshot must survive the interrupted transfer. Read the real
+      // IndexedDB state (with the normal integrity validation) before shutdown.
+      assert.deepEqual(await value(`(async()=>{
+        const db=await import('/static/offline-db.js'), cfg=await db.config(), meta=await db.metadata();
+        return {valid:db.valid(cfg), count:meta.length, commits:meta.length?(await db.snapshot(meta[0])).commits.length:0};
+      })()`), {valid:true,count:1,commits:5}, "valid snapshot before restart");
+      await checkPersistentCookies("warm");
+      assert.ok((await fetch(base+"/test/disconnect")).ok,"disconnect origin");
+      // Kill signals need not flush Chromium's async cookie and storage
+      // writes. Request a normal browser exit and wait for the actual process
+      // to finish before opening this profile again. The origin stays down.
+      const exited = chrome.waitForExit();
+      await Promise.race([send("Browser.close"), exited]);
+      await exited;
       return;
     }
+    await checkPersistentCookies("cold");
     await goto("/offline","!!document.querySelector('.ov-tiles')");
     await check("document.querySelector('.ov-tiles strong').textContent==='5'","offline metrics");
     await wait("document.querySelector('#tp-status').textContent.includes('Офлайн')","connection unavailable");
@@ -244,8 +261,7 @@ async function launch(profile,cold) {
     throw error;
   } finally {
     socket?.close();
-    chrome.kill("SIGTERM");
-    await Promise.race([new Promise(resolve=>chrome.once("exit",resolve)),delay(2000)]);
+    await chrome.close();
   }
 }
 run().catch(error=>{console.error(error);process.exitCode=1});

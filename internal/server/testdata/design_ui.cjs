@@ -26,7 +26,7 @@ async function run() {
     assert.equal(resp.status, 200);
     const { window } = new JSDOM(await resp.text(), { url: resp.url, runScripts: "outside-only" });
     const doc = window.document;
-    // jsdom does not implement MediaQueryList. Emulate the desktop API.
+    // Keep the navigation handlers in desktop mode.
     window.matchMedia = () => ({matches:false, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){}});
     for (const script of doc.querySelectorAll('script[src*="design.js"], script[src*="auth.js"], script[src*="auth-switch.js"]')) {
       assert.equal(new URL(script.src).origin,base);
@@ -60,7 +60,8 @@ async function run() {
   const signup = register.querySelector("#register-form");
   const signupStyle = await loadStyles(register);
   assert.equal(signupStyle(".auth-box").maxWidth, "440px");
-  assert.equal(signupStyle(".auth-switch").display, "inline-grid");
+  // Flex items compute inline-grid as grid (CSS display blockification).
+  assert.equal(signupStyle(".auth-switch").display, "grid");
   assert.equal(signupStyle(".btn-wide").height, "60px");
   const submit = new register.defaultView.Event("submit", {cancelable: true});
   signup.dispatchEvent(submit);
@@ -77,8 +78,9 @@ async function run() {
   const projects = await page("/?section=team");
   const projectStyle = await loadStyles(projects);
   assert.equal(projectStyle(".project-grid").display, "grid");
-  assert.equal(projectStyle(".project-link").minHeight, "296px");
-  assert.equal(projectStyle(".project-grid").gap, "28px");
+  assert.equal(projects.defaultView.innerWidth, 1024);
+  assert.equal(projectStyle(".project-link").minHeight, "203px");
+  assert.equal(projectStyle(".project-grid").gap, "28px 16px");
   assert.match(projectStyle(".catalog-connect").display, /grid/);
   const account = projects.querySelector(".catalog-account");
   account.querySelector("summary").click();

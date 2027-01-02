@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/retry"
 	"teampulse/internal/secure"
 )
 
@@ -171,28 +172,34 @@ func (c *T1Code) FetchMergeRequests(ctx context.Context, since time.Time) ([]dom
 	}
 
 	// Детали — параллельно ограниченным пулом, чтобы не упираться в rate limit.
+	// The batch is all-or-nothing. Stop dispatching work as soon as one
+	// definitive error makes it unsavable; a long Retry-After must also stop
+	// other queued reads. Preserve the original provider error for the caller.
+	batch, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var firstErr error
-	sem := make(chan struct{}, c.workers)
+	slots := make(chan struct{}, c.workers)
+dispatch:
 	for i := range out {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(mr *domain.MergeRequest) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			if err := c.fillDetails(ctx, mr); err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				mu.Unlock()
+		select {
+		case slots <- struct{}{}:
+		case <-batch.Done():
+			break dispatch
+		}
+		if batch.Err() != nil {
+			<-slots
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			if err := c.fillDetails(batch, &out[i]); err != nil {
+				stop(err)
 			}
-		}(&out[i])
+		})
 	}
 	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
+	if err := context.Cause(batch); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -469,9 +476,9 @@ func (c *T1Code) do(ctx context.Context, method, path string, q url.Values, body
 	var lastErr error
 	for attempt := range attempts {
 		if attempt > 0 {
-			wait := c.backoff << (attempt - 1)
+			wait := retry.Delay(c.backoff<<(attempt-1), "")
 			if ra, ok := lastErr.(*retryAfter); ok && ra.d > 0 {
-				wait = min(ra.d, 30*time.Second)
+				wait = ra.d
 			}
 			select {
 			case <-ctx.Done():
@@ -498,13 +505,19 @@ func (c *T1Code) do(ctx context.Context, method, path string, q url.Values, body
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			lastErr = fmt.Errorf("Т1 Код недоступен: %w", err)
+			if method != http.MethodGet {
+				return nil, errors.New("Т1 Код не подтвердил операцию")
+			}
+			lastErr = errors.New("Т1 Код недоступен")
 			continue
 		}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			secs, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			delay := retry.Delay(c.backoff<<attempt, resp.Header.Get("Retry-After"))
 			resp.Body.Close()
-			lastErr = &retryAfter{d: time.Duration(secs) * time.Second, status: resp.StatusCode}
+			if method != http.MethodGet || delay > 30*time.Second {
+				return nil, &APIError{Status: resp.StatusCode, Msg: "сервис перегружен или недоступен, проверьте результат позже"}
+			}
+			lastErr = &retryAfter{d: delay, status: resp.StatusCode}
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
