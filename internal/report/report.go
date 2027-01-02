@@ -141,7 +141,7 @@ func renderCSV(w io.Writer, d *Data) error {
 	}
 	if a := d.Agents; a != nil {
 		rows = append(rows, []string{"Разработка с ИИ", a.Git.String()}, []string{"Выпуски", "Размечено", itoa(a.Labeled), "Всего", itoa(a.Total), "Из Git", itoa(a.FromGit), "Конфликты", itoa(a.Conflicts)},
-			[]string{"Режим и инструмент · риск · период", "Выпуски", "Ревью", "Тесты (+ / − / пропуск / неизвестно)", "Безопасность (+ / − / пропуск / неизвестно)", "Все проверки", "Ревью мин, медиана (n)", "Правки мин, медиана (n)", "Сбои 14 дней", "95%", "Сбои в открытых окнах"})
+			[]string{"Режим и инструмент · риск · период", "Выпуски", "Ревью", "Тесты по журналу (+ / − / пропуск / неизвестно)", "Безопасность по журналу (+ / − / пропуск / неизвестно)", "Все отметки по журналу, не независимый CI", "Ревью мин, медиана (n)", "Правки мин, медиана (n)", "Сбои 14 дней", "95%", "Сбои в открытых окнах"})
 		for _, g := range a.Groups {
 			rows = append(rows, []string{g.Label(), itoa(g.Total), itoa(g.Reviewed), g.Tests.String(), g.Security.String(), itoa(g.Verified), g.ReviewMinutes.String(), g.FixMinutes.String(), g.Incidents.String(), g.Incidents.Interval(), g.Pending()})
 		}
@@ -150,6 +150,24 @@ func renderCSV(w io.Writer, d *Data) error {
 		}
 		rows = append(rows, []string{})
 	}
+	if x := d.Snapshot.Integrity; x.Version != 0 {
+		ev := d.Snapshot.TestEvidence
+		rows = append(rows, []string{}, []string{"Покрытие сведениями"},
+			[]string{"Зрелые выпуски", itoa(d.Snapshot.Delivery.MatureChanges), "Влитые MR", itoa(d.Snapshot.Summary.MRMerged), "Подтверждённое формальное ревью", itoa(d.Snapshot.ReviewedMR), "Неполные данные ревью", itoa(d.Snapshot.ReviewUnknownMR)},
+			[]string{"Коммиты с изменениями тестовых файлов", itoa(d.Snapshot.CommitsWithTests), "Из", itoa(d.Snapshot.EligibleCommits), "Не подтверждает прохождение тестов"},
+			[]string{"Отметки тестов из журнала, не независимый CI", itoa(ev.Released), "Успешные", itoa(ev.Passed), "Неуспешные", itoa(ev.Failed), "Пропущены", itoa(ev.Skipped), "Неизвестно", itoa(ev.Unknown)},
+			[]string{"Проверено коммитов", itoa(x.Commits), "От неподтверждённых идентичностей", itoa(x.UnverifiedCommits), "Идентичностей", itoa(x.UnverifiedAuthors)},
+			[]string{"Сигнал", "Количество", "Единица", "Контекст (не доказательство нарушения и не штраф)"})
+		for _, signal := range x.Signals {
+			rows = append(rows, []string{signal.Name, itoa(signal.Count), signal.Unit, signal.Description})
+		}
+		if k := d.Snapshot.Knowledge; k.Version != 0 {
+			rows = append(rows, []string{"Оценка знакомства с файлами (косвенная)", itoa(k.Tracked), "Выраженный основной кандидат", itoa(k.Clear), "Неопределённые", itoa(k.Uncertain), "Несколько кандидатов", itoa(k.Multiple)})
+			for _, c := range k.Candidates {
+				rows = append(rows, []string{"Возможный участник по истории", csvText(c.Name), itoa(c.Files), "Файлы могут пересекаться"})
+			}
+		}
+	}
 	if len(d.QualityProfile) > 0 {
 		rows = append(rows, []string{"Качество разработки", "Сейчас", "Интервал Уилсона 95%", "Ранее", "Интервал Уилсона 95%", "Что проверить"})
 		for _, s := range d.QualityProfile {
@@ -157,10 +175,16 @@ func renderCSV(w io.Writer, d *Data) error {
 		}
 	}
 	if q := d.Quality; q != nil {
-		rows = append(rows, []string{"Индекс качества (доступные факторы)", itoa(q.Points), "из " + itoa(q.Maximum)})
+		title := "Наблюдаемые практики и выпуски"
+		if d.Snapshot.Integrity.Version == 0 {
+			title = "Архивный индекс качества"
+		}
+		rows = append(rows, []string{title, itoa(q.Points), "из " + itoa(q.Maximum)})
 		for _, factor := range q.Factors {
 			rows = append(rows, []string{factor.Title, Num(&factor.Value), "%", "вес " + itoa(factor.Weight)})
 		}
+	} else if d.Snapshot.Integrity.Version != 0 {
+		rows = append(rows, []string{"Индекс недоступен", "Требуются не менее 10 зрелых выпусков и 10 MR, полные данные о формальном ревью и поставке"})
 	}
 	for _, t := range d.Trends {
 		rows = append(rows, []string{csvText(t.Title), Num(t.Current), csvText(t.Unit), Num(t.Previous), Num(t.DeltaPct), VerdictText(t.Verdict)})
@@ -174,16 +198,31 @@ func renderCSV(w io.Writer, d *Data) error {
 	}
 	rows = append(rows, []string{"Состав среза", csvText(strings.Join(d.DeliveryRoster, ", "))})
 	rows = append(rows, []string{}, []string{"Разработчик", "Коммиты", "Активные дни", "Строк +", "Строк -",
-		"Медиана коммита", "Коммиты с тестами, %", "Качество сообщений, %", "MR влито", "Lead time MR, ч",
+		"Медиана коммита", "Коммиты с изменениями тестов, %", "Качество сообщений, %", "MR влито", "Lead time MR, ч",
 		"Ревью", "Задачи закрыты", "Файлов во владении", "Баллы Zerocracy"})
 	points := map[int64]int{}
 	for _, s := range d.Contribution.Scores {
-		points[s.AuthorID] = s.Points
+		if d.Contribution.Mode != "" {
+			points[s.AuthorID] = s.AcceptedPoints
+		} else {
+			points[s.AuthorID] = s.Points
+		}
 	}
 	for _, a := range d.Snapshot.Authors {
 		rows = append(rows, []string{csvText(a.Name), itoa(a.Commits), itoa(a.ActiveDays), itoa(a.Additions), itoa(a.Deletions),
 			Num(a.MedianCommitSize), Num(a.TestRatio), Num(a.MessageQuality), itoa(a.MRMerged), Num(a.MRLeadTimeMedianH),
 			itoa(a.ReviewsGiven), itoa(a.IssuesClosed), itoa(a.FilesOwned), itoa(points[a.AuthorID])})
+	}
+	if d.Contribution.Mode != "" {
+		rows = append(rows, []string{}, []string{"Принятые баллы", itoa(d.Contribution.AcceptedTotal), "Исторические (не проверены новой методикой)", itoa(d.Contribution.LegacyTotal)}, []string{"Неподтверждённые результаты", itoa(len(d.Contribution.Provisional)), "Просрочка без баллов", itoa(len(d.Contribution.Overdue))})
+		rows = append(rows, []string{"Участник", "Принятые баллы", "Исторические баллы", "Доля принятых, %"})
+		for _, s := range d.Contribution.Scores {
+			rows = append(rows, []string{csvText(s.Name), itoa(s.AcceptedPoints), itoa(s.LegacyPoints), fmt.Sprint(s.Share)})
+		}
+		rows = append(rows, []string{}, []string{"Дата", "Участник", "Роль", "Канонический результат", "Основание", "Версия правил", "Историческое", "Поправка к", "Баллы"})
+		for _, e := range d.Contribution.Events {
+			rows = append(rows, []string{e.At.Format(time.RFC3339), csvText(e.AuthorName), csvText(e.Role), csvText(e.ResultKey), csvText(e.Evidence), fmt.Sprint(e.PolicyVersion), fmt.Sprint(e.Legacy), csvText(e.CorrectionOf), itoa(e.Points)})
+		}
 	}
 	rows = append(rows, []string{}, []string{"Неделя", "Коммиты", "Активные авторы", "MR влито", "Задачи закрыты", "Принятые задачи"})
 	for _, wp := range d.Snapshot.Weekly {

@@ -78,16 +78,19 @@
 <section class="empty" role="status">
   {{if eq $p.SyncStatus "never"}}<p class="empty-title">Данные ещё не загружены</p><p class="muted">Запустите первую синхронизацию.</p>
   {{else}}<p class="empty-title">За выбранный период коммитов нет</p>
-  {{with .LastCommitAt}}<p class="muted">Последний загруженный коммит в выбранном срезе: {{date .}}. Выберите другой период, чтобы увидеть историю.</p>
+  {{if .DataURLWholeProject}}
+  <p class="muted">В наблюдаемых интервалах состава команды коммитов пока нет. История до первого наблюдения состава не восстанавливается. Последний загруженный коммит всего проекта: {{date .LastCommitAt}}.</p>
+  <a class="btn btn-outline" href="{{.DataURL}}">Открыть историю проекта (без фильтра команды)</a>
+  {{else}}{{with .LastCommitAt}}<p class="muted">Последний загруженный коммит в выбранном срезе: {{date .}}. Выберите другой период, чтобы увидеть историю.</p>
   <a class="btn btn-outline" href="{{$.DataURL}}">Показать период с данными</a>
-  {{else}}<p class="muted">В выбранном срезе пока нет загруженных коммитов. Проверьте состояние синхронизации и фильтры.</p>{{end}}{{end}}
+  {{else}}<p class="muted">{{if $.Filter.TeamID}}Для команды нет коммитов в наблюдаемых интервалах состава. Ранее состав не подтверждён.{{else}}В выбранном срезе пока нет загруженных коммитов. Проверьте состояние синхронизации и фильтры.{{end}}</p>{{end}}{{end}}{{end}}
 </section>
 {{end}}
 
 {{if and (not .AuthorView) (eq .Tab "team")}}
 <section class="metrics dashboard-team-metrics">
   <h2>Показатели за период</h2>
-  <div><strong>{{len $d.Snapshot.Authors}}</strong>Разработчиков в команде</div>
+  <div><strong>{{len $d.Snapshot.Authors}}</strong>Авторов с активностью</div>
   <div><strong>{{$s.Commits}}</strong>Коммитов за период</div>
   <div><strong>{{$s.ReviewsGiven}}</strong>Проведено ревью</div>
   <div><strong>{{$s.OpenIssues}}</strong>Открытых задач Т1 Код на конец периода</div>
@@ -95,13 +98,13 @@
 {{end}}
 {{if and (not .AuthorView) (or $overview $analytics)}}
 <section class="metrics dashboard-metrics {{if $overview}}dashboard-overview-metrics{{else}}dashboard-analytics-metrics{{end}}" aria-label="Ключевые показатели">
-  <a class="metricbox" href="{{.Links.Analytics}}#quality-score">Индекс качества
+  <a class="metricbox" href="{{.Links.Analytics}}#quality-score">Наблюдаемые практики
     <strong>{{with .Quality}}{{.Points}} <small>из {{.Maximum}}</small>{{else}}—{{end}}</strong>
   </a>
   {{range .KPIs}}
   <div class="metricbox" title="{{.Description}}">{{.Title}}<strong>{{.Value}} {{.Unit}}</strong></div>
   {{end}}
-  {{if $overview}}<div class="metricbox">Разработчики<strong>{{len $d.Snapshot.Authors}}</strong></div>{{end}}
+  {{if $overview}}<div class="metricbox">Авторы с активностью<strong>{{len $d.Snapshot.Authors}}</strong></div>{{end}}
 </section>
 {{end}}
 {{if $overview}}
@@ -130,12 +133,12 @@
     {{template "heatmap" .}}
   </div>
   <div class="panel">
-    <div class="panel-title"><h2>Индекс качества</h2><a href="{{.Links.Analytics}}#quality-score">Подробнее →</a></div>
+    <div class="panel-title"><h2>Наблюдаемые практики</h2><a href="{{.Links.Analytics}}#quality-score">Подробнее →</a></div>
     {{with .Quality}}
     <div class="score-line"><div class="score-ring" data-score="{{.Points}}"><strong>{{.Points}}</strong>из {{.Maximum}}</div>
     {{if .Comparable $d.PreviousQuality}}{{with $d.PreviousQuality}}<div><strong>{{signed (difference $.Quality.Points .Points)}}</strong> к прошлому периоду<br>Было {{.Points}} из {{.Maximum}}</div>{{end}}{{else}}<span>Нет сопоставимой оценки<br>за прошлый период</span>{{end}}</div>
     {{range .Factors}}<div class="factor">{{.Title}} <b>{{printf "%.1f" .Value}} %</b></div>{{end}}
-    {{else}}<p class="note">За этот период недостаточно данных для оценки.</p>{{end}}
+    {{else}}<p class="note">Недостаточно наблюдений: зрелых выпусков {{$d.Snapshot.Delivery.MatureChanges}}, влитых MR {{$s.MRMerged}}. Для индекса нужно минимум по 10 и полная история формальных ревью. Это не оценка качества кода.</p>{{end}}
   </div>
 </section>
 </div>
@@ -163,20 +166,37 @@
 <div class="dashboard-analytics-layout">
 <div class="dashboard-quality-group">
 <section id="quality-score">
-    <h2 class="display-xs" id="quality-title">Индекс качества · практики и выпуски</h2>
+    <h2 class="display-xs" id="quality-title">Наблюдаемые практики и выпуски</h2>
     {{with .Quality}}
-    <p class="kpi-delta">{{len .Factors}} из 5 факторов{{if not $d.Snapshot.Delivery.MatureChanges}} · без данных о результате выпусков{{end}}</p>
+    <p class="kpi-delta">{{len .Factors}} наблюдаемых факторов · {{$d.Snapshot.Delivery.MatureChanges}} выпусков, {{$s.MRMerged}} MR</p>
     <details class="kpi-quality-details">
       <summary>Как рассчитано</summary>
       <dl>{{range .Factors}}<div><dt>{{.Title}} · вес {{.Weight}}</dt><dd>{{.Value}}%</dd></div>{{end}}</dl>
-      <p>Умножаем каждый процент на его вес и делим сумму на общий вес доступных показателей. Сравнивайте только одинаковые наборы показателей.</p>
+      <p>Средневзвешенная оценка наблюдаемых выпусков и независимого ревью; не доказательство качества кода. Каждый срез должен включать от 10 зрелых выпусков и 10 влитых MR. Это минимальная эвристика для показа, не гарантия статистической точности.</p>
       <p>Коммитов в выборке — {{$s.Commits}}, влитых MR — {{$s.MRMerged}}, выпусков с полным окном — {{$d.Snapshot.Delivery.MatureChanges}}. Изменения тестов не подтверждают их успешное прохождение.</p>
     </details>
     {{else}}
-    <p class="kpi-delta">Нет данных за период</p>
+    <p class="kpi-delta">Недостаточно данных для индекса · выпусков с полным окном {{$d.Snapshot.Delivery.MatureChanges}}, влитых MR {{$s.MRMerged}} (нужно не менее 10 каждого и полная история ревью)</p>
     {{end}}
 </section>
 {{end}}
+<section class="block evidence-coverage" id="evidence-coverage">
+  <div class="block-head"><h2 class="display-s">Покрытие сведениями</h2></div>
+  <p class="note">Git: тестовые файлы менялись в {{$d.Snapshot.CommitsWithTests}} из {{$d.Snapshot.EligibleCommits}} коммитов с учитываемыми файлами. Это не подтверждение выполнения тестов.</p>
+  <p class="note">Формальное ревью актуальной ревизии подтверждено у {{$d.Snapshot.ReviewedMR}} из {{$s.MRMerged}} влитых MR; неполные сведения у {{$d.Snapshot.ReviewUnknownMR}}.</p>
+  {{with $d.Snapshot.TestEvidence}}
+  <p class="note">Журнал поставки ({{.Released}} выпусков): тесты отмечены как успешные — {{.Passed}}, неуспешные — {{.Failed}}, пропущены — {{.Skipped}}, неизвестно — {{.Unknown}}. Источник — записи журнала. Независимые результаты CI не подключены.</p>
+  {{end}}
+  {{with $d.Snapshot.Integrity}}{{if .Version}}
+    <p class="note">Проверено {{.Commits}} коммитов; {{.UnverifiedCommits}} от {{.UnverifiedAuthors}} неподтверждённых идентичностей Git. Активность остаётся видимой и не означает принятый вклад.</p>
+    <details class="kpi-quality-details"><summary>Сигналы для проверки командой</summary>
+      {{if .Signals}}<div class="table-wrap"><table class="t"><thead><tr><th>Наблюдение</th><th>Объём</th><th>Контекст</th></tr></thead><tbody>
+      {{range .Signals}}<tr><td>{{.Name}}</td><td>{{.Count}} {{.Unit}}</td><td>{{.Description}}</td></tr>{{end}}
+      </tbody></table></div>{{else}}<p>По проверенным признакам заметных повторов не найдено. Это не гарантия отсутствия искажений.</p>{{end}}
+      <p class="note">Ни один сигнал не доказывает манипуляцию и не влечёт автоматического штрафа или начисления баллов.</p>
+    </details>
+  {{end}}{{end}}
+</section>
 {{with $d.QualityProfile}}
 <section class="block" id="quality">
   <div class="block-head"><h2 class="display-s">Качество разработки</h2>
@@ -205,10 +225,10 @@
   {{if .Groups}}
 <p>Размечено {{.Labeled}} из {{.Total}} изменений за период, из них по Git — {{.FromGit}}. Конфликтов — {{.Conflicts}}. Сравнивайте изменения одинакового риска. Разница между группами сама по себе не доказывает влияние ИИ.</p>
   <div class="table-wrap"><table class="t">
-    <thead><tr><th>Режим и инструмент · риск · период</th><th>Выпуски</th><th>Ревью</th><th>Тесты</th><th>Безопасность</th><th>Все проверки</th><th>Ревью, мин</th><th>Правки, мин</th><th>Сбои за 14 дней (95%)</th><th>Сбои в открытых окнах</th></tr></thead>
+    <thead><tr><th>Режим и инструмент · риск · период</th><th>Выпуски</th><th>Ревью</th><th>Тесты</th><th>Безопасность</th><th>Все отметки</th><th>Ревью, мин</th><th>Правки, мин</th><th>Сбои за 14 дней (95%)</th><th>Сбои в открытых окнах</th></tr></thead>
     <tbody>{{range .Groups}}<tr><td>{{.Label}}</td><td>{{.Total}}</td><td>{{.Reviewed}}</td><td>{{.Tests}}</td><td>{{.Security}}</td><td>{{.Verified}}</td><td>{{.ReviewMinutes}}</td><td>{{.FixMinutes}}</td><td>{{.Incidents}} ({{.Incidents.Interval}})</td><td>{{.Pending}}</td></tr>{{end}}</tbody>
   </table></div>
-  <p class="note">В столбцах тестов и безопасности указано число успешных, неуспешных, пропущенных и неизвестных проверок в этом порядке. Все проверки включают ответ другого человека до выпуска, успешные тесты и проверку безопасности. Время указано в человеко-минутах до выпуска, медиана и число наблюдений.</p>
+  <p class="note">В столбцах тестов и безопасности указано число успешных, неуспешных, пропущенных и неизвестных проверок в этом порядке. Все отметки означают наличие записи об ответе другого человека до выпуска и успешных результатов тестов и проверки безопасности в журнале. Это не независимая проверка CI. Время указано в человеко-минутах до выпуска, медиана и число наблюдений.</p>
 {{else}}<p class="note">Нет записей о выпусках за оба периода. Для сравнения укажите режим разработки и результаты проверок в журнале поставки.</p>{{end}}
   {{with .Alerts}}<details><summary>Требуют проверки · {{len .}}</summary>
     <ul>{{range .}}<li><a class="wrap-any" href="/projects/{{$p.ID}}/delivery?change={{.Ref}}#releases">{{.Ref}}</a> — {{.Reason}}</li>{{end}}</ul>
@@ -312,17 +332,17 @@
 {{if not .AuthorView}}
 <section class="block dashboard-team-contributors">
   <div class="block-head">
-    <h2 class="display-s">Вклад разработчиков</h2>
+    <h2 class="display-s">Активность и принятый вклад</h2>
     <label class="check"><input type="checkbox" name="allColumns"> Все показатели</label>
   </div>
-  {{$maxPts := 1}}{{with $d.Contribution.Scores}}{{if gt (index . 0).Points 0}}{{$maxPts = (index . 0).Points}}{{end}}{{end}}
+  {{$maxPts := 1}}{{with $d.Contribution.Scores}}{{if gt (index . 0).AcceptedPoints 0}}{{$maxPts = (index . 0).AcceptedPoints}}{{end}}{{end}}
   <div class="table-wrap">
   <table class="t contributors">
     <thead><tr><th>Разработчик</th><th class="n">Баллы</th><th class="n">Коммиты</th><th class="n">Акт. дни</th><th class="n">Медиана коммита</th>
-      <th class="n">С тестами</th><th class="n">Сообщения</th><th class="n">MR</th><th class="n">Lead time</th><th class="n">Ревью</th><th class="n">Задачи</th><th class="n">Файлов</th></tr></thead>
+      <th class="n">Затронуты тесты</th><th class="n">Сообщения</th><th class="n">MR</th><th class="n">Lead time</th><th class="n">Ревью</th><th class="n">Задачи</th><th class="n">Файлов</th></tr></thead>
     <tbody>
     {{range $d.Snapshot.Authors}}{{$pts := index $.Points .AuthorID}}
-    <tr><td><a href="/projects/{{$p.ID}}/authors/{{.AuthorID}}?from={{$.Filter.From}}&to={{$.Filter.To}}">{{.Name}}</a></td>
+    <tr><td><a href="/projects/{{$p.ID}}/authors/{{.AuthorID}}?from={{$.Filter.From}}&to={{$.Filter.To}}">{{.Name}}</a>{{if not .Verified}} <small class="faint">не подтверждён</small>{{end}}</td>
       <td class="n"><span class="pts"><progress class="bar bar-mini bar-accent" value="{{if gt $pts 0}}{{$pts}}{{else}}0{{end}}" max="{{$maxPts}}"></progress><b class="mono">{{$pts}}</b></span></td>
       <td class="n">{{.Commits}}</td><td class="n">{{.ActiveDays}}</td>
       <td class="n">{{num .MedianCommitSize}}</td><td class="n">{{pct .TestRatio}}</td><td class="n">{{pct .MessageQuality}}</td>
@@ -335,7 +355,8 @@
       {{else if .Running}}Синхронизация…
       {{else if eq $p.SyncStatus "never"}}Данные ещё не загружены. Запустите первую синхронизацию.
       {{else}}Нет активности за период.{{end}}
-      {{if and .LastCommitAt (not .Running)}}<a href="{{.DataURL}}">Показать период с данными</a>{{end}}
+      {{if and .Filter.TeamID (not .Running)}}<p>Учитываются только наблюдаемые интервалы состава команды, прежнее членство не реконструируется.</p>{{end}}
+      {{if and .LastCommitAt (not .Running)}}<a href="{{.DataURL}}">{{if .DataURLWholeProject}}Открыть историю проекта (без фильтра команды){{else}}Показать период с данными{{end}}</a>{{end}}
     </td></tr>
     {{end}}
     </tbody>
@@ -348,16 +369,16 @@
 <section class="row-2 row-heat {{if .AuthorView}}row-1{{end}}">
   <div class="panel">
     <h2 class="display-xs">Когда идёт работа</h2>
-    <p class="note">Коммиты по дням недели и часам (местное время автора). Всё, что вне рамки рабочего дня, — сигнал переработок.</p>
+    <p class="note">Коммиты по дням недели и часам (местное время автора). Метаданные Git не подтверждают отработанные часы.</p>
     {{template "heatmap" .}}
   </div>
   {{if not .AuthorView}}
   <div class="panel">
-    <h2 class="display-xs">Владение кодом</h2>
-    <p class="note">Bus factor — сколько людей должны «выпасть», чтобы больше 50% активных файлов остались без владельца.</p>
+    <h2 class="display-xs">Вероятное распределение знаний</h2>
+    <p class="note">История Git даёт косвенную оценку знакомства с файлами, а не фактических знаний. Повторы по PR/суткам ограничены, парные изменения и ранние агрегаты имеют меньший вес. {{with $d.Snapshot.Knowledge}}{{.Clear}} из {{.Tracked}} файлов с однозначным основным кандидатом; {{.Multiple}} с несколькими кандидатами, {{.Uncertain}} без однозначного основного. {{.Prior}} файлов с ранней агрегированной историей.{{end}}</p>
     <div class="bus">
-      <span class="bus-num {{if le $s.BusFactor 2}}risk{{end}}">{{$s.BusFactor}}</span>
-      <span class="bus-cap">bus factor<br><span class="mono faint">файлов: {{$s.FilesTracked}}</span></span>
+      <span class="bus-num {{if and (gt $s.BusFactor 0) (le $s.BusFactor 2)}}risk{{end}}">{{if $s.BusFactor}}{{$s.BusFactor}}{{else}}—{{end}}</span>
+      <span class="bus-cap">оценка bus factor<br><span class="mono faint">файлов: {{$s.FilesTracked}}</span></span>
     </div>
     {{with $d.Snapshot.Ownership}}{{$top := (index . 0).Share}}
     <div class="owners">
@@ -370,6 +391,12 @@
       {{end}}{{end}}
     </div>
     {{end}}
+    {{with $d.Snapshot.Knowledge.Candidates}}
+      <details class="kpi-quality-details"><summary>Другие варианты по истории</summary>
+        <p class="note">Число файлов, для которых участник является одним из кандидатов. Доли могут пересекаться.</p>
+        {{range .}}<div class="factor">{{.Name}} <b>{{.Files}}</b></div>{{end}}
+      </details>
+    {{end}}
   </div>
   {{end}}
 </section>
@@ -378,15 +405,15 @@
   <div class="split-side">
     <span class="eyebrow">Zerocracy</span>
     <h2 class="display-s">{{if .AuthorView}}Мой вклад: баллы{{else}}Баллы за&nbsp;результат{{end}}</h2>
-    <p class="note">Баллы за MR, ревью, задачи и коммиты начисляются по правилам проекта. За задания на доске разработчик получает указанную в карточке цену при закрытии. Штрафы учитываются в общем итоге.</p>
+    <p class="note">Баллы начисляются один раз за принятый владельцем результат с заранее утверждённым бюджетом. Коммиты, число PR и комментариев не дают баллов сами по себе. Приёмка — подтверждение владельца, а не автоматическое доказательство качества.</p>
   </div>
   <div class="scores">
-    <p class="note">Доля в сумме положительных баллов {{if .AuthorView}}проекта{{else}}выбранного среза{{end}}.</p>
+    <p class="note">Принятые баллы: {{$d.Contribution.AcceptedTotal}}. Исторические начисления (не проверенные по новой методике): {{$d.Contribution.LegacyTotal}}. Доля — среди положительных баллов за принятые результаты {{if .AuthorView}}проекта{{else}}выбранного среза{{end}}.</p>
     {{range $d.Contribution.Scores}}
     <div class="score">
       <span class="score-name">{{.Name}}</span>
-      <b class="score-pts">{{.Points}}{{if gt .Points 0}}<span class="plus" aria-hidden="true">+</span>{{end}}</b>
-      <span class="mono faint score-share">{{printf "%.0f" .Share}}%</span>
+      <b class="score-pts">{{.AcceptedPoints}}{{if gt .AcceptedPoints 0}}<span class="plus" aria-hidden="true">+</span>{{end}}</b>
+      <span class="mono faint score-share">{{printf "%.1f" .Share}}%</span>{{if .LegacyPoints}}<span class="faint small">Исторические: {{signed .LegacyPoints}}</span>{{end}}
       <div class="chips">{{range $k, $v := .Breakdown}}<span class="chip {{if lt $v 0}}chip-neg{{end}}">{{kind $k}} {{signed $v}}</span>{{end}}</div>
     </div>
     {{else}}<p class="faint score-empty">За период баллы не начислялись.</p>{{end}}
@@ -395,12 +422,23 @@
       <summary>Журнал начислений · последние {{len .}}</summary>
       <div class="table-wrap">
       <table class="t t-sm">
-        <thead><tr><th>Когда</th><th>Кто</th><th>За что</th><th>Ссылка</th><th class="n">Баллы</th></tr></thead>
-        <tbody>{{range .}}<tr><td class="nowrap mono">{{datetime .At}}</td><td>{{index $.AuthorNames .AuthorID}}</td><td>{{.Reason}}</td><td class="mono">{{.Ref}}</td><td class="n">{{signed .Points}}</td></tr>{{end}}</tbody>
+        <thead><tr><th>Когда</th><th>Кто</th><th>За что / доказательство</th><th>Результат</th><th class="n">Баллы</th></tr></thead>
+        <tbody>{{range .}}<tr><td class="nowrap mono">{{datetime .At}}</td><td>{{if .AuthorName}}{{.AuthorName}}{{else}}{{index $.AuthorNames .AuthorID}}{{end}}{{with .Role}}<br><small>{{.}}</small>{{end}}</td><td>{{.Reason}}<br><small>{{kind .Kind}}{{if .Legacy}} · историческое{{end}}{{with .PolicyVersion}} · правила №{{.}}{{end}}{{if .CorrectionOf}} · поправка к {{.CorrectionOf}}{{end}}</small>
+        {{if not $.Shared}}{{with .Evidence}}<br><small>Доказательство / заявление владельца: {{.}}</small>{{end}}{{end}}
+        {{if and .EventKey (not .CorrectionOf) (not $.Shared) (eq $.User.ID $p.OwnerID) (gt .Points 0)}}
+        <details class="log"><summary>Добавить поправку</summary><form method="post" action="/projects/{{$p.ID}}/scoring/correct?{{$.Filter.Query}}">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="event" value="{{.EventKey}}">
+          <input type="hidden" name="nonce" value="{{$d.GeneratedAt.UnixNano}}-{{.EventKey}}">
+          <label class="field">Сколько изменить (+/−)<input type="number" name="delta" min="-{{.Points}}" max="{{.Points}}" required></label>
+          <label class="field">Причина<input type="text" name="reason" maxlength="500" required></label>
+          <button type="submit" class="btn btn-outline">Записать поправку</button>
+        </form></details>{{end}}</td><td class="mono">{{.Ref}}{{if not $.Shared}}{{with .BoardCardID}}<br><a href="{{$.Links.Board}}#card-{{.}}">Карточка #{{.}}</a>{{end}}{{end}}</td><td class="n">{{signed .Points}}</td></tr>{{end}}</tbody>
       </table>
       </div>
     </details>
     {{end}}
+    {{with $d.Contribution.Provisional}}<details class="log"><summary>Неподтверждённые результаты · {{len .}} (без баллов)</summary><ul>{{range .}}<li>{{.Ref}} {{.Title}}</li>{{end}}</ul></details>{{end}}
+    {{with $d.Contribution.Overdue}}<details class="log"><summary>Просрочка на конец периода (по текущему порогу и известным данным) · {{len .}} (не штрафные баллы)</summary><ul>{{range .}}<li>{{.Ref}} · {{.Days}} дн.</li>{{end}}</ul></details>{{end}}
   </div>
 </section>
 
@@ -422,9 +460,10 @@
     <summary>Изменить правила проекта</summary>
     <form method="post" action="{{.Action}}" class="scoring-form">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <p class="note">Правила действуют для всего проекта. Ноль отключает начисление или штраф.</p>
+      <p class="note">Новая версия применяется к будущим утверждённым бюджетам. Приёмки ранее не пересчитываются. Ноль означает нулевой бюджет.</p>
       {{with .Error}}<p class="alert err" role="alert">{{.}}</p>{{end}}
       {{range .Groups}}
+      {{range .HiddenFields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
       <fieldset class="scoring-group">
         <legend>{{.Title}}</legend>
         <div class="form-grid scoring-grid">
@@ -436,11 +475,11 @@
         </div>
       </fieldset>
       {{end}}
-      <label class="field scoring-labels">Баллы за метки задач
+      <label class="field scoring-labels">Рекомендуемые бюджеты по меткам задач
         <textarea name="label_points" rows="5" aria-describedby="scoring-label-hint" spellcheck="false">{{.Labels}}</textarea>
         <span class="hint" id="scoring-label-hint">Одна метка на строку, например <code>size::m = 10</code>. Если у задачи несколько весовых меток, берётся наибольший вес.</span>
       </label>
-      <button class="btn btn-accent" type="submit">Сохранить правила и пересчитать</button>
+      <button class="btn btn-accent" type="submit">Сохранить новую версию правил</button>
     </form>
   </details>
 </section>

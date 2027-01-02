@@ -134,7 +134,7 @@ func TestQualitySnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(data), "MR с комментарием до слияния") || strings.Contains(string(data), "%!") {
+		if !strings.Contains(string(data), "MR с формальным независимым ревью") || strings.Contains(string(data), "%!") {
 			t.Errorf("%s: профиль качества", format)
 		}
 		if !strings.Contains(string(data), "Коммиты до 500 строк") {
@@ -202,5 +202,34 @@ func TestHTMLScreenThemeDoesNotChangeArchiveOrPrint(t *testing.T) {
 	archive, err := Bytes(d, "json")
 	if err != nil || strings.Contains(string(archive), "ScreenTheme") || strings.Contains(string(archive), "unexpected") {
 		t.Fatal("настройка экрана попала в данные отчёта")
+	}
+}
+
+func TestIntegrityEvidenceReportParity(t *testing.T) {
+	d := sample()
+	d.Snapshot.Ownership = nil
+	d.Snapshot.Knowledge = metrics.KnowledgeCoverage{Version: 1, Tracked: 2, Uncertain: 2, Multiple: 2, Candidates: []metrics.KnowledgeCandidate{{Name: "Candidate-only", Files: 2}}}
+	d.Snapshot.Summary.BusFactor = 0
+	d.Snapshot.ReviewUnknownMR = 1
+	d.Snapshot.TestEvidence = metrics.TestEvidenceCoverage{Released: 2, Passed: 1, Unknown: 1}
+	d.Snapshot.Integrity.Signals = []metrics.ActivitySignal{{Name: "Повторные ссылки", Count: 5, Unit: "коммитов", Description: "Требуется проверка"}}
+	d.Quality = analysis.AssessSnapshotQuality(d.Snapshot)
+	if d.Quality != nil || d.Contribution.AcceptedTotal != 0 {
+		t.Fatalf("unexpected inferred award: %+v", d)
+	}
+	for _, format := range []string{"html", "md", "csv"} {
+		b, err := Bytes(d, format)
+		if err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+		out := string(b)
+		for _, v := range []string{"Candidate-only", "Повторные ссылки", "CI", "Покрытие сведениями"} {
+			if !strings.Contains(out, v) {
+				t.Errorf("%s: evidence missing %s", format, v)
+			}
+		}
+		if strings.Contains(out, "из 100") {
+			t.Errorf("%s: unknown quality shown as rating", format)
+		}
 	}
 }

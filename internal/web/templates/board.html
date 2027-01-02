@@ -16,6 +16,15 @@
   <span class="hint">Метка не меняет дату начала работы и не подтверждает приёмку.</span>
 </label>
 {{end}}
+{{define "creditRole"}}<label class="field">Вид вклада<select name="credit_role">
+<option value="contributor" {{if eq . "contributor"}}selected{{end}}>Общий вклад</option>
+<option value="development" {{if eq . "development"}}selected{{end}}>Разработка</option>
+<option value="review" {{if eq . "review"}}selected{{end}}>Ревью</option>
+<option value="testing" {{if eq . "testing"}}selected{{end}}>Тестирование</option>
+<option value="design" {{if eq . "design"}}selected{{end}}>Дизайн</option>
+<option value="documentation" {{if eq . "documentation"}}selected{{end}}>Документация</option>
+<option value="research" {{if eq . "research"}}selected{{end}}>Исследование</option>
+</select></label>{{end}}
 {{define "content"}}
 <section class="board-header">
   <div class="hero-title">
@@ -35,10 +44,10 @@
 
 {{if and .Available .Board.Columns}}
 <details class="block board-issue-link" data-board-overlay="drawer" data-context="{{.Project.Name}} · Доска">
-  <summary>Связать задачу из Т1 Код</summary>
+  <summary>Связать задачу из {{.SourceLabel}}</summary>
   <form method="post" action="{{.Links.Board}}" class="board-form">
     {{template "boardTokens" .}}
-    <label class="field">Задача Т1 Код
+    <label class="field">Задача {{.SourceLabel}}
       <select name="issue" required>
         <option value="">Выберите задачу</option>
         {{range .Available}}<option value="{{.IID}}">#{{.IID}} · {{.Title}} · {{if eq .State "closed"}}закрыта{{else}}открыта{{end}}</option>{{end}}
@@ -47,10 +56,10 @@
     <label class="field">Карточка
       <select name="card">
         <option value="">Создать в первом столбце</option>
-        {{range .Board.Columns}}{{range .Cards}}{{if not (or .Closed .IssueIID)}}<option value="{{.ID}}">#{{.ID}} · {{.Title}}</option>{{end}}{{end}}{{end}}
+        {{range .Board.Columns}}{{range .Cards}}{{if not (or .Closed .IssueIID .PlanApprovedAt .IsSubtask)}}<option value="{{.ID}}">#{{.ID}} · {{.Title}}</option>{{end}}{{end}}{{end}}
       </select>
     </label>
-    <p class="hint">После привязки цена карточки обнулится. Баллы начисляются за закрытие задачи в Т1 Код. Приёмка на доске учитывается отдельно в метриках поставки.</p>
+    <p class="hint">При привязке предлагается бюджет по действующим правилам. Утвердите его до работы: задача источника начисляется один раз после подтверждённой приёмки.</p>
     <button class="btn btn-accent" name="action" value="issue-link">Связать задачу</button>
   </form>
 </details>
@@ -105,15 +114,15 @@
               <span class="task-mark" data-status="{{cardStatus . $column}}">#{{.ID}}</span>
               <span class="board-card-title">{{.Title}}</span>
               {{$issue := index $.Linked .IssueIID}}
-              {{if .IssueIID}}<span class="board-card-points">Т1 Код #{{.IssueIID}}{{if $issue.State}} · {{if eq $issue.State "closed"}}закрыта{{else}}открыта{{end}}{{end}}</span>{{end}}
+              {{if .IssueIID}}<span class="board-card-points">{{$.SourceLabel}} #{{.IssueIID}}{{if $issue.State}} · {{if eq $issue.State "closed"}}закрыта{{else}}открыта{{end}}{{end}}</span>{{end}}
               {{if or .Closed .Points}}
               <span class="board-card-meta">
-                {{if .Closed}}<span class="board-card-status">Принято</span>{{end}}
-                {{if not .IssueIID}}
+                {{if .Closed}}<span class="board-card-status">Принято{{if not .Acceptance}} · историческое{{end}}</span>{{end}}
+                {{if .Points}}
                 {{with index $.Awards .ID}}{{if gt .Points 0}}
                 <span class="board-card-weight" aria-label="Начислено {{.Points}} {{plural .Points "балл" "балла" "баллов"}} · {{index $.AuthorNames .AuthorID}}">{{.Points}}<span class="weight-plus" aria-hidden="true">+</span><span class="weight-author"> · {{index $.AuthorNames .AuthorID}}</span></span>
                 {{end}}{{else}}{{if gt .Points 0}}
-                <span class="board-card-weight" aria-label="Цена: {{.Points}} {{plural .Points "балл" "балла" "баллов"}}">{{.Points}}<span class="weight-plus" aria-hidden="true">+</span></span>
+                {{if .Closed}}<span class="hint">{{if .IsSubtask}}Доля {{.Points}} · ждёт результата{{else}}Бюджет {{.Points}} распределён{{end}}</span>{{else}}<span class="board-card-weight" aria-label="Цена: {{.Points}} {{plural .Points "балл" "балла" "баллов"}}">{{.Points}}<span class="weight-plus" aria-hidden="true">+</span></span>{{end}}
                 {{end}}{{end}}
                 {{end}}
               </span>
@@ -129,8 +138,11 @@
               <label class="field">Тип задачи<input name="type" maxlength="40" value="{{.Type}}"></label>
               <label class="field">Размер задачи<input name="size" maxlength="20" value="{{.Size}}" placeholder="Например, S, M или L"></label>
               {{if .StartedAt}}<span class="hint">В работе с {{.StartedAt.Format "02.01.2006 15:04"}} UTC</span>{{end}}
-              {{if .IssueIID}}<p class="hint">TeamPulse начисляет баллы один раз при закрытии задачи в Т1 Код.</p>
-              {{else}}<label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" required></label>{{end}}
+              {{if .IssueIID}}<p class="hint">Задача источника: требуется закрытие в источнике и подтверждение владельца.</p>{{end}}
+              {{if .IsSubtask}}<p class="hint">Подзадача результата #{{.RootID}}. Баллы — часть его общего бюджета; начисляются только при приёмке результата.</p>{{else if index $.AssignedShares .ID}}<p class="hint">Доли в подзадачах: {{index $.AssignedShares .ID}} из {{.Points}} баллов. Исполнитель результата получает остаток.</p>{{end}}
+              <label class="field">{{if .IsSubtask}}Доля баллов{{else}}Бюджет результата{{end}}<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="{{.Points}}" {{if .PlanApprovedAt}}readonly{{end}} required></label>
+              {{if not .PlanApprovedAt}}{{template "creditRole" .CreditRole}}{{end}}
+              {{if .PlanApprovedAt}}<p class="hint">План утверждён · версия {{.PlanVersion}}. Чтобы изменить бюджет или исполнителя, оформите отдельное изменение.</p>{{else if .StartedAt}}<label class="field">Причина позднего утверждения (старая карточка)<input name="reason" maxlength="1000"></label>{{end}}
               {{end}}
               {{if and (not .Closed) (not .StartedAt)}}<h3 class="board-editor-section">Положение и приёмка</h3>{{end}}
               <label class="field">Столбец
@@ -140,23 +152,45 @@
               </label>
               {{if not .Closed}}
                 {{if $.Developers}}
-                <label class="field">Исполнитель при приёмке
-                  <select name="author">
+                <label class="field">Исполнитель (утверждается в плане)
+                  <select name="author" {{if .PlanApprovedAt}}disabled{{end}}>
                     <option value="">Выберите разработчика</option>
-                    {{range $.Developers}}
-                    <option value="{{.ID}}" {{if eq .ID $issue.AssigneeID}}selected{{end}}>{{.Name}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
+                    {{$assigned := .AssigneeID}}{{range $.Developers}}
+                    <option value="{{.ID}}" {{if eq .ID $assigned}}selected{{end}}>{{.Name}}{{if not .Verified}} · не подтверждён{{end}}{{with .Email}} · {{.}}{{else}}{{with .Login}} · {{.}}{{end}}{{end}}</option>
                     {{end}}
                   </select>
-                  <span class="hint">Исполнитель определяет командный срез. Для начисления баллов его нужно указать.</span>
+                  <span class="hint">Исполнитель получает остаток бюджета результата или согласованную долю подзадачи.</span>
                 </label>
                 {{else}}
                 <p class="hint">Синхронизируйте репозиторий, чтобы выбрать разработчика для начисления баллов.</p>
                 {{end}}
               {{end}}
+              {{if and (not .Closed) .PlanApprovedAt}}
+                {{if .PendingPlan}}
+                  <p class="hint">Запрошено изменение: {{.PendingPlan.Points}} баллов · {{index $.AuthorNames .PendingPlan.AssigneeID}}. Причина: {{.PendingPlan.Reason}}</p>
+                {{else}}
+                  <h3 class="board-editor-section">Изменение утверждённого плана</h3>
+                  <label class="field">Новый бюджет или доля<input type="number" name="new_points" min="0" max="{{$.MaxPoints}}" value="{{.Points}}"></label>
+                  <label class="field">Новый исполнитель<select name="new_author"><option value="">Без получателя</option>{{$assigned := .AssigneeID}}{{range $.Developers}}<option value="{{.ID}}" {{if eq .ID $assigned}}selected{{end}}>{{.Name}}{{if not .Verified}} · не подтверждён{{end}}</option>{{end}}</select></label>
+                  <label class="field">Причина изменения<textarea name="reason" maxlength="1000" rows="2"></textarea></label>
+                  <button class="btn btn-outline" name="action" value="card-propose-plan">Предложить изменение</button>
+                  <h3 class="board-editor-section">Доказательство результата</h3>
+                  {{if .IsSubtask}}<input type="hidden" name="evidence_kind" value="subtask"><p class="hint">Приёмка подзадачи не создаёт отдельного результата или начисления.</p>{{else if .IssueIID}}<input type="hidden" name="evidence_kind" value="issue"><p class="hint">Источник: {{$.SourceLabel}} #{{.IssueIID}}.</p>{{else}}<label class="field">Тип доказательства<select name="evidence_kind"><option value="pr">Влитый PR с независимым ревью</option><option value="artifact">Документ, исследование или другой артефакт</option></select></label>
+                  <label class="field">Идентификатор (номер PR или устойчивый ID артефакта)<input name="evidence_ref" maxlength="300"></label>{{end}}
+                  {{if not .IsSubtask}}<label class="field">Связанные PR (если есть, номера через запятую)<input name="linked_prs" placeholder="12, 15"><span class="hint">Эти PR проверяются и закрепляются за одним результатом: их нельзя начислить повторно по другой задаче.</span></label>{{end}}
+                  <label class="field">Критерии приёмки и достигнутый результат<textarea name="evidence_note" maxlength="2000" rows="3"></textarea></label>
+                {{end}}
+                <label><input type="checkbox" name="confirmed" value="1"> {{if .PendingPlan}}Подтверждаю решение по изменению плана{{else}}Подтверждаю приёмку как владелец проекта{{end}}</label>
+              {{end}}
+              {{if .Acceptance}}<p class="hint">Приёмка: {{.Acceptance.Kind}} {{.Acceptance.Ref}} · {{.Acceptance.Note}}</p>{{end}}
               <div class="row-actions">
                 <button class="btn btn-accent" name="action" value="card-edit">Сохранить</button>
-                {{if not .Closed}}{{if not .StartedAt}}<button class="btn btn-outline" name="action" value="card-start">Отметить начало работы</button>{{end}}<button class="btn btn-outline" name="action" value="card-close">Принять задание</button>{{end}}
-                <button class="btn btn-danger" name="action" value="card-delete" formnovalidate>Удалить</button>
+                {{if not .Closed}}
+                  {{if not .PlanApprovedAt}}<button class="btn btn-outline" name="action" value="card-approve-plan">Утвердить план</button>{{end}}
+                  {{if not .StartedAt}}<button class="btn btn-outline" name="action" value="card-start">Отметить начало работы</button>{{end}}
+                  {{if .PendingPlan}}<button class="btn btn-outline" name="action" value="card-confirm-plan">Подтвердить изменение</button><button class="btn btn-outline" name="action" value="card-reject-plan">Отклонить изменение</button>{{else if .PlanApprovedAt}}<button class="btn btn-outline" name="action" value="card-close">Принять задание</button>{{end}}
+                {{end}}
+                {{if or .Closed (not .PlanApprovedAt)}}<button class="btn btn-danger" name="action" value="card-delete" formnovalidate>Удалить</button>{{end}}
               </div>
             </form>
           </details>
@@ -174,7 +208,10 @@
           <label class="field">Описание<textarea name="description" rows="3" maxlength="4000"></textarea></label>
           <label class="field">Тип задачи<input name="type" maxlength="40"></label>
           <label class="field">Размер задачи<input name="size" maxlength="20" placeholder="Например, S, M или L"></label>
-          <label class="field">Цена в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="0" required></label>
+          <label class="field">Основной результат<select name="result"><option value="">Новый отдельный результат</option>{{range $.Roots}}<option value="{{.ID}}">#{{.ID}} · {{.Title}}</option>{{end}}</select></label>
+          <label class="field">Исполнитель<select name="author"><option value="">Пока не назначен</option>{{range $.Developers}}<option value="{{.ID}}">{{.Name}}{{if not .Verified}} · не подтверждён{{end}}</option>{{end}}</select></label>
+          {{template "creditRole" ""}}
+          <label class="field">Бюджет или доля в баллах<input type="number" name="points" min="0" max="{{$.MaxPoints}}" step="1" value="0" required></label>
           <button class="btn btn-accent" name="action" value="card-add">Добавить</button>
         </form>
       </details>

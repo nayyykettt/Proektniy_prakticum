@@ -63,6 +63,21 @@ func (a *App) AnalyzeWithHistory(ctx context.Context, projectID int64, period do
 	}
 	now := time.Now().UTC()
 	ds.Delivery.ObservedAt = now
+	if scope.TeamID != 0 && scope.AuthorID == 0 {
+		members, err := a.Store.TeamMemberships(ctx, projectID, scope.TeamID)
+		if err != nil {
+			return nil, err
+		}
+		ds = ds.ForMemberships(members)
+		label += " (только наблюдавшийся состав)"
+		filter = metrics.Filter{}
+		// Include everyone with observed membership in either comparison interval.
+		for _, m := range members {
+			if m.From.Before(period.To) && (m.To == nil || m.To.After(from)) {
+				filter[m.AuthorID] = true
+			}
+		}
+	}
 	var agents *analysis.AgentProfile
 	if scope.AuthorID == 0 {
 		agents = analysis.AnalyzeAgents(ds, period, filter)
@@ -91,9 +106,13 @@ func (a *App) AnalyzeWithHistory(ctx context.Context, projectID int64, period do
 	if scope.AuthorID == 0 {
 		d.Agents = agents
 		d.QualityProfile = analysis.QualityProfile(snap, prev)
-		d.Quality = analysis.AssessQuality(snap.Summary)
-		d.PreviousQuality = analysis.AssessQuality(prev.Summary)
-		d.Suggestions = zerocracy.Suggest(ds, period.To, filter, 20)
+		if p.SyncStatus != domain.SyncPartial && p.SyncStatus != domain.SyncFailed {
+			d.Quality = analysis.AssessSnapshotQuality(snap)
+			d.PreviousQuality = analysis.AssessSnapshotQuality(prev)
+		}
+		if scope.TeamID == 0 {
+			d.Suggestions = zerocracy.Suggest(ds, period.To, filter, 20)
+		}
 	} else {
 		// Bus factor описывает команду: для одного человека он всегда 1 и вводит в заблуждение.
 		recs := d.Recommendations[:0]
@@ -113,20 +132,35 @@ func (a *App) AnalyzeWithHistory(ctx context.Context, projectID int64, period do
 // В карточке показываем долю автора в проекте, сохраняя только его события.
 func contribution(ds *domain.Dataset, period domain.Period, scope Scope, filter metrics.Filter, policy zerocracy.Policy) zerocracy.Contribution {
 	if scope.AuthorID == 0 {
+		if ds.TeamMemberships != nil {
+			return zerocracy.Evaluate(ds, period, nil, policy)
+		}
 		return zerocracy.Evaluate(ds, period, filter, policy)
 	}
 	all := zerocracy.Evaluate(ds, period, nil, policy)
-	result := zerocracy.Contribution{Policy: policy}
+	result := zerocracy.Contribution{Policy: policy, Mode: all.Mode}
 	for _, s := range all.Scores {
 		if s.AuthorID == scope.AuthorID {
 			result.Scores = []zerocracy.Score{s}
 			result.Total = s.Points
+			result.AcceptedTotal = s.AcceptedPoints
+			result.LegacyTotal = s.LegacyPoints
 			break
 		}
 	}
 	for _, e := range all.Events {
 		if e.AuthorID == scope.AuthorID {
 			result.Events = append(result.Events, e)
+		}
+	}
+	for _, pending := range all.Provisional {
+		if pending.AuthorID == scope.AuthorID {
+			result.Provisional = append(result.Provisional, pending)
+		}
+	}
+	for _, late := range all.Overdue {
+		if late.AuthorID == scope.AuthorID {
+			result.Overdue = append(result.Overdue, late)
 		}
 	}
 	return result

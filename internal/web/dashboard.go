@@ -19,29 +19,30 @@ import (
 
 type dashboardView struct {
 	Base
-	Filter          Filter
-	Teams           []domain.Team
-	Data            *report.Data
-	KPIs            []KPI
-	Risks           []analysis.Recommendation
-	Quality         *analysis.QualityScore
-	Metrics         []MetricRow
-	DeliveryMetrics []MetricRow
-	Heatmap         []HeatRow
-	Charts          ChartData
-	Points          map[int64]int
-	Events          []zerocracy.Event
-	AuthorNames     map[int64]string
-	Running         bool
-	AuthorView      bool
-	AuthorID        int64
-	LastCommitAt    *time.Time
-	DataURL         string
-	ShareURL        string
-	ShareToken      string
-	WorkStart       int // рамка рабочего дня на тепловой карте
-	WorkEnd         int
-	Scoring         *scoringForm
+	Filter              Filter
+	Teams               []domain.Team
+	Data                *report.Data
+	KPIs                []KPI
+	Risks               []analysis.Recommendation
+	Quality             *analysis.QualityScore
+	Metrics             []MetricRow
+	DeliveryMetrics     []MetricRow
+	Heatmap             []HeatRow
+	Charts              ChartData
+	Points              map[int64]int
+	Events              []zerocracy.Event
+	AuthorNames         map[int64]string
+	Running             bool
+	AuthorView          bool
+	AuthorID            int64
+	LastCommitAt        *time.Time
+	DataURL             string
+	DataURLWholeProject bool // explicit unfiltered fallback when historical team has no commit
+	ShareURL            string
+	ShareToken          string
+	WorkStart           int // рамка рабочего дня на тепловой карте
+	WorkEnd             int
+	Scoring             *scoringForm
 }
 
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -161,38 +162,50 @@ func (h *Handler) configureDashboard(w http.ResponseWriter, r *http.Request, v *
 }
 
 func (h *Handler) linkLastActivity(r *http.Request, v *dashboardView) error {
-	dates, err := h.App.Store.LastCommitDates(r.Context(), v.Project.ID)
+	ctx := r.Context()
+	authors, err := h.App.Store.ListAuthors(ctx, v.Project.ID)
 	if err != nil {
 		return err
 	}
-	var members map[int64]bool
+	latest := func(dates map[int64]time.Time) *time.Time {
+		var last *time.Time
+		for _, au := range authors {
+			at, ok := dates[au.ID]
+			if !ok || metrics.IsBot(au) || (v.AuthorID != 0 && au.ID != v.AuthorID) {
+				continue
+			}
+			if last == nil || at.After(*last) {
+				utc := at.UTC()
+				last = &utc
+			}
+		}
+		return last
+	}
+
 	if v.Filter.TeamID != 0 {
-		team, err := h.App.Store.GetTeam(r.Context(), v.Project.ID, v.Filter.TeamID)
+		dates, err := h.App.Store.LastTeamCommitDates(ctx, v.Project.ID, v.Filter.TeamID)
 		if err != nil {
 			return err
 		}
-		members = map[int64]bool{}
-		for _, id := range team.MemberIDs {
-			members[id] = true
-		}
+		v.LastCommitAt = latest(dates)
 	}
-	authors, err := h.App.Store.ListAuthors(r.Context(), v.Project.ID)
-	if err != nil {
-		return err
-	}
-	for _, au := range authors {
-		at, ok := dates[au.ID]
-		if !ok || metrics.IsBot(au) || (v.AuthorID != 0 && au.ID != v.AuthorID) || (members != nil && !members[au.ID]) {
-			continue
+	if v.LastCommitAt == nil {
+		dates, err := h.App.Store.LastCommitDates(ctx, v.Project.ID)
+		if err != nil {
+			return err
 		}
-		if v.LastCommitAt == nil || at.After(*v.LastCommitAt) {
-			v.LastCommitAt = &at
-		}
+		v.LastCommitAt = latest(dates)
+		// Never label project-wide history as activity of a historical team
+		// when there was no observed membership at the time of those commits.
+		v.DataURLWholeProject = v.Filter.TeamID != 0 && v.LastCommitAt != nil
 	}
 	if v.LastCommitAt != nil {
 		dataFilter := v.Filter
-		dataFilter.From = v.LastCommitAt.AddDate(0, 0, -29).Format("2006-01-02")
-		dataFilter.To = v.LastCommitAt.Format("2006-01-02")
+		if v.DataURLWholeProject {
+			dataFilter.TeamID = 0
+		}
+		dataFilter.From = v.LastCommitAt.AddDate(0, 0, -29).Format(time.DateOnly)
+		dataFilter.To = v.LastCommitAt.Format(time.DateOnly)
 		action := fmt.Sprintf("/projects/%d", v.Project.ID)
 		if v.AuthorID != 0 {
 			action += fmt.Sprintf("/authors/%d", v.AuthorID)
@@ -243,7 +256,7 @@ func (v *dashboardView) populateMetrics() {
 	}
 	v.Heatmap = heatmap(d.Snapshot.Heatmap)
 	for _, s := range d.Contribution.Scores {
-		v.Points[s.AuthorID] = s.Points
+		v.Points[s.AuthorID] = s.AcceptedPoints
 		v.AuthorNames[s.AuthorID] = s.Name
 	}
 	for _, a := range d.Snapshot.Authors {

@@ -73,6 +73,7 @@ type Summary struct {
 
 // AuthorStats — вклад одного разработчика.
 type AuthorStats struct {
+	Verified          bool     `json:"verified"`
 	AuthorID          int64    `json:"author_id"`
 	Name              string   `json:"name"`
 	Email             string   `json:"email,omitempty"`
@@ -123,19 +124,23 @@ type OwnerShare struct {
 
 // Snapshot — полный набор метрик за период.
 type Snapshot struct {
-	EligibleCommits    int              `json:"eligible_commits"`
-	CommitsWithTests   int              `json:"commits_with_tests"`
-	ReviewedMR         int              `json:"reviewed_mr"`
-	UnreviewedExamples []int            `json:"unreviewed_examples,omitempty"`
-	Delivery           DeliveryCoverage `json:"delivery"`
-	Period             domain.Period    `json:"period"`
-	Summary            Summary          `json:"summary"`
-	Authors            []AuthorStats    `json:"authors"`
-	Weekly             []WeekPoint      `json:"weekly"`
-	Heatmap            [7][24]int       `json:"heatmap"` // [понедельник..воскресенье][час]
-	Hotspots           []Hotspot        `json:"hotspots"`
-	Ownership          []OwnerShare     `json:"ownership"`
-	HasProviderData    bool             `json:"has_provider_data"`
+	ReviewUnknownMR    int                  `json:"review_unknown_mr"`
+	Integrity          IntegrityReport      `json:"integrity"`
+	Knowledge          KnowledgeCoverage    `json:"knowledge"`
+	TestEvidence       TestEvidenceCoverage `json:"test_evidence"`
+	EligibleCommits    int                  `json:"eligible_commits"`
+	CommitsWithTests   int                  `json:"commits_with_tests"`
+	ReviewedMR         int                  `json:"reviewed_mr"`
+	UnreviewedExamples []int                `json:"unreviewed_examples,omitempty"`
+	Delivery           DeliveryCoverage     `json:"delivery"`
+	Period             domain.Period        `json:"period"`
+	Summary            Summary              `json:"summary"`
+	Authors            []AuthorStats        `json:"authors"`
+	Weekly             []WeekPoint          `json:"weekly"`
+	Heatmap            [7][24]int           `json:"heatmap"` // [понедельник..воскресенье][час]
+	Hotspots           []Hotspot            `json:"hotspots"`
+	Ownership          []OwnerShare         `json:"ownership"`
+	HasProviderData    bool                 `json:"has_provider_data"`
 }
 
 // HasActivity учитывает работу с задачами и поставками даже без новых коммитов.
@@ -154,6 +159,8 @@ func (f Filter) has(id int64) bool { return f == nil || f[id] }
 // Compute рассчитывает снимок метрик за период.
 func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapshot {
 	s := Snapshot{Period: p, HasProviderData: len(ds.MergeRequests)+len(ds.Issues) > 0}
+	s.Integrity = inspectActivity(ds, p, f)
+	ds = deduplicateGit(ds)
 	acc := map[int64]*authorAcc{}
 	get := func(id int64) *authorAcc {
 		if a, ok := acc[id]; ok {
@@ -178,7 +185,7 @@ func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapsho
 	for id, a := range acc {
 		au := ds.Authors[id]
 		st := AuthorStats{
-			AuthorID: id, Name: au.Name, Email: au.Email,
+			AuthorID: id, Name: au.Name, Email: au.Email, Verified: au.Verified,
 			Commits: a.commits, ActiveDays: len(a.days), Additions: a.add, Deletions: a.del,
 			MedianCommitSize:  median(a.sizes),
 			TestRatio:         ratio(a.withTests, a.codeCommits),
@@ -198,9 +205,6 @@ func Compute(ds *domain.Dataset, p domain.Period, f Filter, opt Options) Snapsho
 	}
 	sort.Slice(s.Authors, func(i, j int) bool {
 		ai, aj := s.Authors[i], s.Authors[j]
-		if ai.Commits+ai.MRMerged != aj.Commits+aj.MRMerged {
-			return ai.Commits+ai.MRMerged > aj.Commits+aj.MRMerged
-		}
 		if ai.Name == aj.Name {
 			return ai.AuthorID < aj.AuthorID
 		}

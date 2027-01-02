@@ -96,33 +96,49 @@ func (h *Handler) saveDelivery(r *http.Request, id int64) error {
 		}
 		return store.SaveReleasedChange(ctx, id, change)
 	case "accept":
+		// Service keys collect raw observations. They cannot impersonate an
+		// owner, approve a budget, backdate credit or attest delivery.
+		actor := httpx.User(r).ID
+		if actor == 0 || httpx.IsService(r) {
+			return fmt.Errorf("%w: приёмка требует авторизованного владельца проекта", domain.ErrInvalid)
+		}
 		var in struct {
 			CardID     int64     `json:"card_id"`
 			AuthorID   int64     `json:"author_id"`
-			AcceptedAt time.Time `json:"accepted_at"`
+			AcceptedAt time.Time `json:"accepted_at,omitempty"`
+			Kind       string    `json:"evidence_kind"`
+			Ref        string    `json:"evidence_ref"`
+			PRRefs     string    `json:"linked_prs,omitempty"`
+			Note       string    `json:"evidence_note"`
+			Confirmed  bool      `json:"confirmed"`
 		}
 		if err := decode(r, &in); err != nil {
 			return err
 		}
-		if in.AcceptedAt.IsZero() || in.AcceptedAt.After(now) || !participant(in.AuthorID) {
+		if !participant(in.AuthorID) || !in.Confirmed || (!in.AcceptedAt.IsZero() && in.AcceptedAt.After(now)) {
 			return domain.ErrInvalid
 		}
 		board, err := store.LoadBoard(ctx, id)
 		if err != nil {
 			return err
 		}
-		at := in.AcceptedAt.UTC().Truncate(time.Second)
-		existing, err := store.Acceptance(ctx, id, in.CardID)
-		if err != nil {
+		card := board.Card(in.CardID)
+		if card == nil {
+			return domain.ErrNotFound
+		}
+		proof := domain.BoardAcceptance{Kind: in.Kind, Ref: in.Ref, PRRefs: in.PRRefs, Note: in.Note, AcceptedBy: actor, Confirmed: in.Confirmed}
+		if _, _, err := proof.Normalize(*card); err != nil {
 			return err
 		}
-		if existing != nil {
-			if existing.AcceptedAt.Equal(at) && existing.AuthorID == in.AuthorID {
+		// Replays are idempotent only for the same owner, recipient and proof.
+		if card.Closed {
+			if card.Acceptance != nil && *card.Acceptance == proof && card.AssigneeID == in.AuthorID {
 				return nil
 			}
-			return fmt.Errorf("%w: задание уже принято с другими данными", domain.ErrConflict)
+			return fmt.Errorf("%w: результат уже принят с другими данными", domain.ErrConflict)
 		}
-		award, task, err := board.Accept(in.CardID, in.AuthorID, people, at)
+		at := now.UTC().Truncate(time.Second) // never use a caller's report date
+		award, task, err := board.Accept(in.CardID, in.AuthorID, people, at, proof)
 		if err != nil {
 			return err
 		}

@@ -16,9 +16,10 @@ func TestReviewIndexAndRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	meta := domain.PullCache{GitHub: true, Blocked: map[string]bool{"inactive": true}}
+	meta := domain.PullCache{GitHub: true, Blocked: map[string]bool{"inactive": true}, Accounts: map[string]string{}}
 	var commits []domain.Commit
 	for i, k := range []string{"writer", "anna", "bob", "inactive", "ci[bot]", "own", "future"} {
+		meta.Accounts[k+"@users.noreply.github.com"] = k
 		at := now.Add(-90 * 24 * time.Hour)
 		if k == "future" {
 			at = now.Add(time.Hour)
@@ -57,7 +58,7 @@ func TestReviewIndexAndRanking(t *testing.T) {
 	}
 	best := r.Ranking[0]
 	expected := 100 * (40 + 20*best.Parts[1] + 15*.5 + 10) / 85
-	if best.Parts[0] != 1 || best.Parts[2] != .5 || math.Abs(best.Score-expected) > 1e-6 || r.History["bob"].Lines != 300 {
+	if best.Parts[0] != 1 || best.Parts[2] != .5 || math.Abs(best.Score-expected) > 1e-6 || r.History["bob"].Lines != 100 {
 		t.Fatalf("score %+v", best)
 	}
 	if fresh.History["bob"].Modules != 1 || fresh.History["bob"].Files != 0 || len(board.Rows[0].Ranking) == 0 {

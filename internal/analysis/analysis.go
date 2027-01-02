@@ -125,8 +125,8 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 	}
 	if sm.BusFactor == 1 && sm.FilesTracked >= 10 && len(s.Ownership) > 0 {
 		o := s.Ownership[0]
-		add(Critical, "bus_factor", fmt.Sprintf("Bus factor = 1: %s владеет %.0f%% файлов", o.Name, o.Share),
-			"Знания сконцентрированы у одного человека. Назначайте ревью и задачи в этих модулях другим участникам, практикуйте парное программирование, документируйте ключевые решения.")
+		add(Critical, "bus_factor", fmt.Sprintf("Возможная концентрация знаний: %s связан с %.0f%% файлов", o.Name, o.Share),
+			"По истории изменений вероятна зависимость от одного человека; проверьте гипотезу с командой. Назначайте ревью и задачи в этих модулях другим участникам, практикуйте парное программирование, документируйте ключевые решения.")
 	}
 	if v := sm.MRLeadTimeMedianH; v != nil && *v > 72 {
 		add(Warning, "mr_lead_time_median_h", fmt.Sprintf("Долгий путь MR до влития: медиана %.0f ч", *v),
@@ -141,7 +141,7 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			"Большие MR ревьюят поверхностно. Используйте feature flags и декомпозицию на независимые шаги.")
 	}
 	if v := sm.ReviewCoverage; v != nil && *v < 70 && sm.MRMerged >= 3 {
-		add(Warning, "review_coverage", fmt.Sprintf("У %.0f%% MR есть комментарий до слияния", *v),
+		add(Warning, "review_coverage", fmt.Sprintf("У %.0f%% MR есть формальное независимое ревью текущей версии", *v),
 			"Проверьте, где фиксируется одобрение и какие изменения требуют независимой проверки.")
 	}
 	if v := sm.TestRatio; v != nil && *v < 20 && sm.Commits >= 10 {
@@ -164,7 +164,7 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 			}
 		}
 		title := fmt.Sprintf("%.0f%% коммитов — вне рабочего времени или в выходные", offTotal)
-		advice := "Возможны переработки и риск выгорания. Обсудите нагрузку на ретроспективе."
+		advice := "Время коммита указано в Git и не равно времени работы. Если данные подтверждают переработки, обсудите нагрузку на ретроспективе."
 		if names != "" {
 			advice += " Больше всего: " + names + "."
 		}
@@ -176,7 +176,7 @@ func Recommend(s metrics.Snapshot, trends []Trend) []Recommendation {
 	}
 	if v := sm.IssueLinkShare; v != nil && *v < 30 && s.HasProviderData && sm.Commits >= 10 {
 		add(Info, "issue_link_share", fmt.Sprintf("Только %.0f%% коммитов ссылаются на задачи", *v),
-			"Указывайте номер задачи в коммите — так вклад прозрачно учитывается в баллах Zerocracy.")
+			"Указывайте связь с задачей, чтобы её легче было проверить; текстовая ссылка не подтверждает вклад и сама по себе не начисляет баллы.")
 	}
 	if v := sm.LargeCommitShare; v != nil && *v > 20 && sm.Commits >= 10 {
 		add(Info, "large_commit_share", fmt.Sprintf("%.0f%% коммитов больше 500 строк", *v),

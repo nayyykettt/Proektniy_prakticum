@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"teampulse/internal/domain"
+	"teampulse/internal/metrics"
 )
 
 const commitBatch = 500
@@ -16,10 +17,10 @@ const commitBatch = 500
 // Начало периода — понедельник в UTC, как и на графике в обзоре проекта.
 func (s *Store) UserCommitWeeks(ctx context.Context, ownerID int64, start time.Time, weeks int) (map[int64][]int, error) {
 	start = start.UTC()
-	rows, err := s.db.QueryContext(ctx, `SELECT c.project_id, (c.authored_at - ?) / 604800 AS week, COUNT(*)
-		FROM projects p JOIN commits c ON c.project_id = p.id
+	rows, err := s.db.QueryContext(ctx, `SELECT c.project_id, (c.authored_at - ?) / 604800 AS week, COUNT(*), a.name, a.email, a.login, a.verification_source
+		FROM projects p JOIN commits c ON c.project_id = p.id JOIN authors a ON c.author_id = a.id AND a.project_id = c.project_id
 		WHERE p.owner_id = ? AND c.is_merge = 0 AND c.authored_at >= ? AND c.authored_at < ?
-		GROUP BY c.project_id, week`, unix(start), ownerID, unix(start), unix(start.AddDate(0, 0, 7*weeks)))
+		GROUP BY c.project_id, week, a.id`, unix(start), ownerID, unix(start), unix(start.AddDate(0, 0, 7*weeks)))
 	if err != nil {
 		return nil, err
 	}
@@ -28,13 +29,17 @@ func (s *Store) UserCommitWeeks(ctx context.Context, ownerID int64, start time.T
 	for rows.Next() {
 		var id int64
 		var week, count int
-		if err := rows.Scan(&id, &week, &count); err != nil {
+		var au domain.Author
+		if err := rows.Scan(&id, &week, &count, &au.Name, &au.Email, &au.Login, &au.VerificationSource); err != nil {
 			return nil, err
+		}
+		if metrics.IsBot(au) || week < 0 || week >= weeks {
+			continue
 		}
 		if out[id] == nil {
 			out[id] = make([]int, weeks)
 		}
-		out[id][week] = count
+		out[id][week] += count
 	}
 	return out, rows.Err()
 }
@@ -158,44 +163,63 @@ func saveCommits(ctx context.Context, tx *sql.Tx, projectID int64, commits []dom
 
 // SaveMergeRequests добавляет или обновляет MR вместе с ревью.
 func (s *Store) SaveMergeRequests(ctx context.Context, projectID int64, mrs []domain.MergeRequest) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		for _, mr := range mrs {
-			aid, err := resolveAuthor(ctx, tx, projectID, mr.AuthorName, "", mr.AuthorLogin)
-			if err != nil {
-				return err
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO merge_requests
-				(project_id, iid, title, author_id, state, created_at, merged_at, closed_at, first_review_at, additions, deletions, comments)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	return s.tx(ctx, func(tx *sql.Tx) error { return saveMergeRequests(ctx, tx, projectID, mrs) })
+}
+func saveMergeRequests(ctx context.Context, tx *sql.Tx, projectID int64, mrs []domain.MergeRequest) error {
+	for _, mr := range mrs {
+		aid, err := resolveProviderAuthor(ctx, tx, projectID, mr.AuthorName, mr.AuthorLogin, mr.ProviderBot)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO merge_requests
+				(project_id, iid, title, author_id, state, created_at, merged_at, closed_at, first_review_at, additions, deletions, comments, reviews_complete,head_revision,provider_bot,provider_author_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(project_id, iid) DO UPDATE SET title=excluded.title, author_id=excluded.author_id,
 					state=excluded.state, merged_at=excluded.merged_at, closed_at=excluded.closed_at,
 					first_review_at=excluded.first_review_at, additions=excluded.additions,
-					deletions=excluded.deletions, comments=excluded.comments`,
-				projectID, mr.IID, mr.Title, aid, mr.State, unix(mr.CreatedAt), unixPtr(mr.MergedAt), unixPtr(mr.ClosedAt),
-				unixPtr(mr.FirstReviewAt), mr.Additions, mr.Deletions, mr.Comments)
+					deletions=excluded.deletions, comments=excluded.comments, reviews_complete=excluded.reviews_complete,
+                head_revision=excluded.head_revision,provider_bot=excluded.provider_bot,provider_author_id=excluded.provider_author_id`,
+			projectID, mr.IID, mr.Title, aid, mr.State, unix(mr.CreatedAt), unixPtr(mr.MergedAt), unixPtr(mr.ClosedAt),
+			unixPtr(mr.FirstReviewAt), mr.Additions, mr.Deletions, mr.Comments, mr.ReviewsComplete, mr.HeadRevision, mr.ProviderBot, mr.ProviderAuthorID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM mr_reviews WHERE project_id=? AND iid=?`, projectID, mr.IID); err != nil {
+			return err
+		}
+		if mr.ReviewsComplete {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mr_review_events WHERE project_id=? AND iid=?`, projectID, mr.IID); err != nil {
+				return err
+			}
+		}
+		for _, r := range mr.Reviews {
+			rid, err := resolveProviderAuthor(ctx, tx, projectID, r.AuthorName, r.AuthorLogin, false)
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM mr_reviews WHERE project_id=? AND iid=?`, projectID, mr.IID); err != nil {
-				return err
+			if rid == aid {
+				continue // автор не ревьюит сам себя
 			}
-			for _, r := range mr.Reviews {
-				rid, err := resolveAuthor(ctx, tx, projectID, r.AuthorName, "", r.AuthorLogin)
+			if r.EventKey != "" && (r.Kind == "approved" || r.Kind == "changes" || r.Kind == "dismissed") {
+				paths, err := json.Marshal(r.Paths)
 				if err != nil {
 					return err
 				}
-				if rid == aid {
-					continue // автор не ревьюит сам себя
-				}
-				if _, err := tx.ExecContext(ctx, `INSERT INTO mr_reviews(project_id, iid, author_id, at, comments) VALUES (?, ?, ?, ?, ?)
-					ON CONFLICT(project_id, iid, author_id) DO UPDATE SET comments=comments+excluded.comments, at=MIN(at, excluded.at)`,
-					projectID, mr.IID, rid, unix(r.At), r.Comments); err != nil {
+				if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO mr_review_events
+                    (project_id,iid,event_key,author_id,provider_actor_id,kind,revision,paths,at) VALUES (?,?,?,?,?,?,?,?,?)`,
+					projectID, mr.IID, r.EventKey, rid, r.ProviderActorID, r.Kind, r.Revision, string(paths), unix(r.At)); err != nil {
 					return err
 				}
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO mr_reviews(project_id, iid, author_id, at, comments) VALUES (?, ?, ?, ?, ?)
+					ON CONFLICT(project_id, iid, author_id) DO UPDATE SET comments=comments+excluded.comments, at=MIN(at, excluded.at)`,
+				projectID, mr.IID, rid, unix(r.At), r.Comments); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // SaveIssues добавляет или обновляет задачи.
@@ -204,7 +228,7 @@ func (s *Store) SaveIssues(ctx context.Context, projectID int64, issues []domain
 		for _, is := range issues {
 			var assignee any
 			if is.AssigneeLogin != "" || is.AssigneeName != "" {
-				id, err := resolveAuthor(ctx, tx, projectID, is.AssigneeName, "", is.AssigneeLogin)
+				id, err := resolveProviderAuthor(ctx, tx, projectID, is.AssigneeName, is.AssigneeLogin, is.AssigneeBot)
 				if err != nil {
 					return err
 				}
@@ -267,6 +291,10 @@ func (s *Store) LoadWindow(ctx context.Context, projectID int64, from, to time.T
 	if ds.BoardAwards, err = s.ListBoardAwards(ctx, projectID, &to); err != nil {
 		return nil, err
 	}
+	if ds.ScoreResultEvents, err = s.ListScoreResults(ctx, projectID, to); err != nil {
+		return nil, err
+	}
+	ds.ScoreLedgerLoaded = true
 	return ds, nil
 }
 
@@ -363,7 +391,7 @@ func (s *Store) loadCommits(ctx context.Context, projectID int64, from, to time.
 
 func (s *Store) loadMRs(ctx context.Context, projectID int64, to time.Time) ([]domain.MergeRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT iid, title, author_id, state, created_at, merged_at, closed_at,
-		first_review_at, additions, deletions, comments FROM merge_requests WHERE project_id=? AND created_at < ? ORDER BY iid`,
+		first_review_at, additions, deletions, comments,reviews_complete,head_revision,provider_bot,provider_author_id FROM merge_requests WHERE project_id=? AND created_at < ? ORDER BY iid`,
 		projectID, unix(to))
 	if err != nil {
 		return nil, err
@@ -376,7 +404,7 @@ func (s *Store) loadMRs(ctx context.Context, projectID int64, to time.Time) ([]d
 		var created int64
 		var merged, closed, review sql.NullInt64
 		if err := rows.Scan(&mr.IID, &mr.Title, &mr.AuthorID, &mr.State, &created, &merged, &closed,
-			&review, &mr.Additions, &mr.Deletions, &mr.Comments); err != nil {
+			&review, &mr.Additions, &mr.Deletions, &mr.Comments, &mr.ReviewsComplete, &mr.HeadRevision, &mr.ProviderBot, &mr.ProviderAuthorID); err != nil {
 			return nil, err
 		}
 		mr.ProjectID = projectID
@@ -405,8 +433,39 @@ func (s *Store) loadMRs(ctx context.Context, projectID int64, to time.Time) ([]d
 			mrs[i].Reviews = append(mrs[i].Reviews, r)
 		}
 	}
+	if err := rrows.Err(); err != nil {
+		return nil, err
+	}
+	rrows.Close()
+	events, err := s.db.QueryContext(ctx, `SELECT iid,event_key,author_id,provider_actor_id,kind,revision,paths,at FROM mr_review_events WHERE project_id=? AND at<? ORDER BY at,rowid`, projectID, unix(to))
+	if err != nil {
+		return nil, err
+	}
+	defer events.Close()
+	for events.Next() {
+		iid, r, err := scanProviderReview(events)
+		if err != nil {
+			return nil, err
+		}
+		if i, ok := idx[iid]; ok {
+			mrs[i].Reviews = append(mrs[i].Reviews, r)
+		}
+	}
+	if err := events.Err(); err != nil {
+		return nil, err
+	}
+	events.Close()
+	pulls, err := readPullRows[*domain.Pull](ctx, s, projectID, "SELECT snapshot FROM pull_cache WHERE project_id=?")
+	if err != nil {
+		return nil, err
+	}
+	for _, pr := range pulls {
+		if i, ok := idx[pr.IID]; ok && pr.EventsOK && !pr.MissingCommits && pr.MergedAt != nil && mrs[i].MergedAt != nil && pr.MergedAt.Equal(*mrs[i].MergedAt) {
+			mrs[i].Details = &domain.Pull{CommitsSHA: pr.CommitsSHA}
+		}
+	}
 	for i := range mrs {
-		sort.Slice(mrs[i].Reviews, func(a, b int) bool { return mrs[i].Reviews[a].At.Before(mrs[i].Reviews[b].At) })
+		sort.SliceStable(mrs[i].Reviews, func(a, b int) bool { return mrs[i].Reviews[a].At.Before(mrs[i].Reviews[b].At) })
 	}
 	return mrs, rrows.Err()
 }

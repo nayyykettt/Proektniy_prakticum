@@ -415,7 +415,7 @@ func TestPagesRender(t *testing.T) {
 		"/":                                 "pages",
 		"/projects/1":                       "Коммиты по неделям",
 		"/projects/1?days=7&view=analytics": "Выводы",
-		"/projects/1?days=7&view=team":      "Вклад разработчиков",
+		"/projects/1?days=7&view=team":      "Активность и принятый вклад",
 		"/static/workspace.css":             ".riskpanel",
 		"/static/tables.js":                 "dataset.label",
 		"/projects/1/authors/" + fmt.Sprint(authors[0].ID): "Мой вклад",
@@ -429,7 +429,7 @@ func TestPagesRender(t *testing.T) {
 	for path, want := range pages {
 		resp, b := c.get(path)
 		if path == "/projects/1" && (strings.Contains(b, "Все метрики и как они считаются") ||
-			strings.Contains(b, "Вклад разработчиков") || strings.Count(b, `class="riskrow"`) > 3) {
+			strings.Contains(b, "Активность и принятый вклад") || strings.Count(b, `class="riskrow"`) > 3) {
 			t.Error("обзор содержит лишние разделы или больше трёх рисков")
 		}
 		if resp.StatusCode != http.StatusOK || !strings.Contains(b, want) {
@@ -500,9 +500,33 @@ func TestProjectScoringPolicy(t *testing.T) {
 	form.Del("csrf")
 	resp, body = owner.post(policyURL, form)
 	if resp.StatusCode != http.StatusOK || resp.Request.URL.Query().Get("team") != fmt.Sprint(team.ID) ||
-		!strings.Contains(body, "баллы пересчитаны") || !strings.Contains(body, `name="commit_linked" value="4"`) {
+		!strings.Contains(body, "Уже принятые результаты не изменены") || !strings.Contains(body, `name="commit_linked" value="4"`) {
 		t.Fatalf("сохранение политики: %d, %s", resp.StatusCode, resp.Request.URL)
 	}
+	before, err := e.app.Analyze(ctx, p.ID, period, app.Scope{})
+	if err != nil || before.Contribution.Total != 0 {
+		t.Fatalf("изменение старых ставок не должно начислять баллы за пять коммитов: %+v %v", before.Contribution, err)
+	}
+	if err := e.app.Store.SetAuthorVerified(ctx, p.ID, authors[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	boardURL := projectURL + "/board"
+	boardAction := func(action string, v url.Values) {
+		t.Helper()
+		b, err := e.app.Store.LoadBoard(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.Set("action", action)
+		v.Set("revision", fmt.Sprint(b.Revision))
+		if resp, _ := owner.post(boardURL, v); resp.StatusCode != 200 {
+			t.Fatalf("приёмка %s: %d", action, resp.StatusCode)
+		}
+	}
+	aid := fmt.Sprint(authors[0].ID)
+	boardAction("card-add", url.Values{"title": {"Результат для архивного отчёта"}, "column": {"1"}, "author": {aid}, "points": {"8"}})
+	boardAction("card-approve-plan", url.Values{"card": {"4"}, "author": {aid}})
+	boardAction("card-close", url.Values{"card": {"4"}, "column": {"3"}, "title": {"Результат для архивного отчёта"}, "author": {aid}, "confirmed": {"1"}, "evidence_kind": {"artifact"}, "evidence_ref": {"test:archived-result"}, "evidence_note": {"Критерии приёмки выполнены"}})
 	resp, _ = owner.post(projectURL+"/reports", filter)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("сохранение отчёта: %d", resp.StatusCode)
@@ -527,11 +551,11 @@ func TestProjectScoringPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Contribution.Total != 20 || saved.Contribution.Policy.LabelPoints["size::m"] != 12 {
+	if saved.Contribution.Total != 8 || saved.Contribution.Policy.LabelPoints["size::m"] != 12 || saved.Contribution.Policy.CommitLinked != 4 {
 		t.Fatalf("отчёт потерял баллы или правила: %+v", saved.Contribution)
 	}
 	current, err := e.app.Analyze(ctx, p.ID, period, app.Scope{TeamID: team.ID})
-	if err != nil || current.Contribution.Total != 0 {
+	if err != nil || current.Contribution.Total != 8 || current.Contribution.Policy.CommitLinked != 0 || current.Contribution.Policy.LabelPoints["bug"] != 10 {
 		t.Fatalf("правила не применены: %v, %v", current, err)
 	}
 }
@@ -601,13 +625,39 @@ func TestReviewUserFlows(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(body, "За выбранный период коммитов нет") || !strings.Contains(body, "Последний загруженный коммит") {
 		t.Fatal("нет пояснения пустого периода")
 	}
-	link = regexp.MustCompile(`href="([^"]+)"[^>]*>Показать период с данными</a>`).FindStringSubmatch(body)
-	if len(link) != 2 {
-		t.Fatal("нет перехода к данным")
+	if !strings.Contains(body, "История до первого наблюдения состава не восстанавливается") {
+		t.Fatal("не объяснено, почему история проекта не принадлежит новой команде")
 	}
-	resp, body = owner.get(html.UnescapeString(link[1]))
+	link = regexp.MustCompile(`href="([^"]+)"[^>]*>Открыть историю проекта \(без фильтра команды\)</a>`).FindStringSubmatch(body)
+	if len(link) != 2 {
+		t.Fatal("нет перехода к истории всего проекта")
+	}
+	target, err := url.Parse(html.UnescapeString(link[1]))
+	if err != nil || target.Query().Get("team") != "" {
+		t.Fatalf("проектная история сохранила фильтр команды: %s %v", target, err)
+	}
+	resp, body = owner.get(target.String())
 	if resp.StatusCode != 200 || strings.Contains(body, "За выбранный период коммитов нет") {
-		t.Fatal("переход не показал данные")
+		t.Fatal("переход не показал данные проекта")
+	}
+	// A real commit during the observed membership interval, in contrast,
+	// makes the historical team-filtered jump legitimate.
+	at := time.Now().UTC()
+	if err := e.app.Store.SaveCommits(ctx, p.ID, []domain.Commit{{SHA: "observed-team-activity", AuthorName: authors[0].Name, AuthorEmail: authors[0].Email, AuthoredAt: at}}); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = owner.get("/projects/1?from=2000-01-01&to=2000-01-02&team=" + fmt.Sprint(team.ID))
+	link = regexp.MustCompile(`href="([^"]+)"[^>]*>Показать период с данными</a>`).FindStringSubmatch(body)
+	if resp.StatusCode != 200 || len(link) != 2 {
+		t.Fatal("нет перехода в наблюдаемый период команды")
+	}
+	target, err = url.Parse(html.UnescapeString(link[1]))
+	if err != nil || target.Query().Get("team") != fmt.Sprint(team.ID) || target.Query().Get("to") != at.Format(time.DateOnly) {
+		t.Fatalf("срез/UTC-дата потеряны: %s %v", target, err)
+	}
+	resp, body = owner.get(target.String())
+	if resp.StatusCode != 200 || strings.Contains(body, "За выбранный период коммитов нет") {
+		t.Fatal("переход не показал данные команды")
 	}
 	resp, body = owner.get("/projects/1/settings")
 	if resp.StatusCode != 200 || !strings.Contains(body, "источник закреплён") {

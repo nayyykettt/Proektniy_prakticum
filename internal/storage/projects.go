@@ -113,11 +113,7 @@ func (s *Store) SavePreferences(ctx context.Context, id int64, group string, val
 
 // SaveScoringPolicy обновляет только правила оценки проекта.
 func (s *Store) SaveScoringPolicy(ctx context.Context, id int64, policy string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE projects SET scoring_policy=? WHERE id=?`, policy, id)
-	if err != nil {
-		return err
-	}
-	return mustAffect(res)
+	return s.saveScorePolicy(ctx, id, policy)
 }
 
 // GetProject возвращает проект по ID.

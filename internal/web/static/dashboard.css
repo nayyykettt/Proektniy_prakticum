@@ -196,3 +196,18 @@ main.page .dashboard-delivery-summary {
   main.page:has(.dashboard-analytics-metrics) .panel { padding: 16px; border-radius: 16px; }
   main.page .dashboard-delivery-summary { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Integrity evidence uses the same readable surface and scrollable data tables
+   in both themes; long explanations wrap on narrow screens. */
+.evidence-coverage { min-width: 0; }
+.evidence-coverage .kpi-quality-details[open] { max-width: 100%; }
+.evidence-coverage .table-wrap { max-width: 100%; overflow-x: auto; }
+.evidence-coverage td { white-space: normal; overflow-wrap: anywhere; }
+.evidence-coverage td:nth-child(2) { white-space: nowrap; }
+
+
+@media (max-width: 1080px) {
+  main.page:has(.dashboard-analytics-metrics) :is(.chart-box, .chart-box canvas) { min-width: 0; max-width: 100%; }
+  main.page:has(.dashboard-analytics-metrics) .filterbar .seg { min-width: 0; max-width: 100%; overflow-x: auto; }
+}

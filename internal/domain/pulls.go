@@ -34,6 +34,9 @@ type FileHistory struct {
 }
 
 type ReviewEvent struct {
+	Path                string `json:",omitempty"`
+	EventKey            string `json:",omitempty"`
+	ActorID             int64  `json:",omitempty"`
 	Submitted           bool
 	PreviousResult      string
 	Kind, Actor, Target string
@@ -72,6 +75,8 @@ func DefaultReviewConfig() ReviewConfig {
 }
 
 type PullCache struct {
+	GitHubIssuesSyncedAt time.Time
+	ReviewEventVersion   int
 	IndexedSHA           string
 	Updated              time.Time
 	Warning              string

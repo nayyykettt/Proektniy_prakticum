@@ -41,7 +41,12 @@ func (s *Store) SaveTeam(ctx context.Context, t *domain.Team) error {
 				return err
 			}
 		}
+		seen := map[int64]bool{}
 		for _, aid := range t.MemberIDs {
+			if seen[aid] {
+				continue
+			}
+			seen[aid] = true
 			// Добавляем только авторов этого же проекта.
 			res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO team_members(team_id, author_id)
 				SELECT ?, id FROM authors WHERE id=? AND project_id=?`, t.ID, aid, t.ProjectID)
@@ -52,8 +57,91 @@ func (s *Store) SaveTeam(ctx context.Context, t *domain.Team) error {
 				return fmt.Errorf("%w: автор %d не найден в проекте", domain.ErrInvalid, aid)
 			}
 		}
-		return nil
+		now := unix(time.Now().UTC())
+		// Reconcile only actual membership changes; renames/no-op roster edits
+		// leave the original observation date intact.
+		if _, err := tx.ExecContext(ctx, `UPDATE team_membership_history SET to_ts=?
+			WHERE team_id=? AND to_ts IS NULL AND NOT EXISTS (
+			 SELECT 1 FROM team_members m WHERE m.team_id=team_membership_history.team_id AND m.author_id=team_membership_history.author_id)`, now, t.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO team_membership_history(team_id,author_id,from_ts)
+			SELECT team_id,author_id,? FROM team_members m WHERE team_id=? AND NOT EXISTS (
+			 SELECT 1 FROM team_membership_history h WHERE h.team_id=m.team_id AND h.author_id=m.author_id AND h.to_ts IS NULL)`, now, t.ID)
+		return err
 	})
+}
+
+// TeamMemberships contains observed historical intervals, not an inferred roster.
+func (s *Store) TeamMemberships(ctx context.Context, projectID, teamID int64) ([]domain.TeamMembership, error) {
+	if _, err := s.GetTeam(ctx, projectID, teamID); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT h.author_id,h.from_ts,h.to_ts FROM team_membership_history h
+        JOIN teams t ON t.id=h.team_id WHERE t.project_id=? AND t.id=? ORDER BY h.from_ts,h.id`, projectID, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []domain.TeamMembership{}
+	for rows.Next() {
+		var m domain.TeamMembership
+		var from int64
+		var to sql.NullInt64
+		if err := rows.Scan(&m.AuthorID, &from, &to); err != nil {
+			return nil, err
+		}
+		m.From, m.To = fromUnix(from), fromNull(to)
+		result = append(result, m)
+	}
+	return result, rows.Err()
+}
+
+// LastTeamCommitDates returns the most recent commits that actually overlap an
+// observed membership interval, even if that member later left the team.
+// Project and interval checks are both required; a current roster or someone's
+// globally latest commit cannot be used as a substitute for historical evidence.
+func (s *Store) LastTeamCommitDates(ctx context.Context, projectID, teamID int64) (map[int64]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.author_id,MAX(c.authored_at) FROM commits c
+		WHERE c.project_id=? AND c.is_merge=0 AND EXISTS (
+			SELECT 1 FROM team_membership_history h JOIN teams t ON t.id=h.team_id
+			WHERE t.project_id=c.project_id AND t.id=? AND h.author_id=c.author_id
+			AND c.authored_at>=h.from_ts AND (h.to_ts IS NULL OR c.authored_at<h.to_ts)
+		) GROUP BY c.author_id`, projectID, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[int64]time.Time{}
+	for rows.Next() {
+		var id, at int64
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		result[id] = fromUnix(at)
+	}
+	return result, rows.Err()
+}
+
+// mergeMemberships retains the source ID's observed history (needed to scope
+// old ledger credits) while associating that evidence with the canonical ID.
+func mergeMemberships(ctx context.Context, tx *sql.Tx, dst, src int64, at time.Time) error {
+	now := unix(at)
+	// Open target interval for teams containing the source if not already open.
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO team_membership_history(team_id,author_id,from_ts)
+		SELECT team_id,?,? FROM team_membership_history WHERE author_id=? AND to_ts IS NULL`, dst, now, src); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE team_membership_history SET to_ts=? WHERE author_id=? AND to_ts IS NULL`, now, src); err != nil {
+		return err
+	}
+	// Copy only intervals actually observed before the merge. Keeping original
+	// source rows immutable makes historical result attribution reproducible.
+	_, err := tx.ExecContext(ctx, `INSERT INTO team_membership_history(team_id,author_id,from_ts,to_ts)
+		SELECT a.team_id,?,a.from_ts,a.to_ts FROM team_membership_history a
+		WHERE a.author_id=? AND NOT EXISTS (SELECT 1 FROM team_membership_history b
+			WHERE b.team_id=a.team_id AND b.author_id=? AND b.from_ts=a.from_ts AND b.to_ts=a.to_ts)`, dst, src, dst)
+	return err
 }
 
 // ListTeams возвращает команды проекта с составом.

@@ -84,9 +84,8 @@ func TestProjectBoard(t *testing.T) {
 	if len(got.Columns) != 3 || len(got.Columns[1].Cards) != 2 || got.Columns[1].Cards[0].Title != "Исправлено" || got.Columns[1].Cards[1].ID != 6 {
 		t.Fatalf("удаление столбца должно сохранить карточки: %+v", got)
 	}
-	change("card-delete", url.Values{"card": {"5"}})
-	if got := load().Columns[1].Cards; len(got) != 1 || got[0].ID != 6 {
-		t.Fatalf("удаление карточки: %+v", got)
+	if resp, _ := owner.post(path, url.Values{"action": {"card-delete"}, "card": {"5"}, "revision": {fmt.Sprint(load().Revision)}}); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("утверждённая карточка должна остаться: %d", resp.StatusCode)
 	}
 }
 
@@ -119,6 +118,9 @@ func TestBoardTaskAward(t *testing.T) {
 	if err := e.app.Store.SaveCommits(ctx, foreignID, foreign); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.app.Store.SetAuthorVerified(ctx, projectID, local[0].AuthorID, true); err != nil {
+		t.Fatal(err)
+	}
 	path := fmt.Sprintf("/projects/%d/board", projectID)
 	load := func() domain.Board {
 		t.Helper()
@@ -138,18 +140,33 @@ func TestBoardTaskAward(t *testing.T) {
 		return body
 	}
 	change(http.StatusBadRequest, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Ошибка"}, "points": {"-1"}})
-	created := change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Проверить импорт"}, "points": {"15"}})
+	created := change(http.StatusOK, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Проверить импорт"}, "points": {"15"}, "credit_role": {"testing"}})
 	if !strings.Contains(created, `class="board-card-weight" aria-label="Цена: 15 баллов">15<span class="weight-plus" aria-hidden="true">+</span>`) {
 		t.Fatal("открытая карточка не показывает цену")
 	}
+	change(http.StatusOK, url.Values{"action": {"card-approve-plan"}, "card": {"4"}, "author": {fmt.Sprint(local[0].AuthorID)}, "points": {"15"}})
 	closeForm := url.Values{"action": {"card-close"}, "card": {"4"}, "column": {"3"}, "title": {"Проверить импорт"}, "points": {"20"}}
-	change(http.StatusBadRequest, closeForm)
+	change(http.StatusConflict, closeForm)
+	closeForm.Set("points", "15")
 	closeForm.Set("author", fmt.Sprint(foreign[0].AuthorID))
-	change(http.StatusBadRequest, closeForm)
-	if card := load().Columns[0].Cards[0]; card.Closed || card.Points != 15 {
-		t.Fatalf("неудачное закрытие изменило карточку: %+v", card)
-	}
+	change(http.StatusConflict, closeForm)
 	closeForm.Set("author", fmt.Sprint(local[0].AuthorID))
+	change(http.StatusBadRequest, closeForm) // no acceptance evidence
+	change(http.StatusOK, url.Values{"action": {"card-propose-plan"}, "card": {"4"}, "new_author": {fmt.Sprint(local[0].AuthorID)}, "new_points": {"20"}, "reason": {"Уточнён объём работы"}})
+	change(http.StatusBadRequest, url.Values{"action": {"card-confirm-plan"}, "card": {"4"}})
+	change(http.StatusOK, url.Values{"action": {"card-confirm-plan"}, "card": {"4"}, "confirmed": {"1"}})
+	change(http.StatusOK, url.Values{"action": {"card-propose-plan"}, "card": {"4"}, "new_author": {fmt.Sprint(local[0].AuthorID)}, "new_points": {"25"}, "reason": {"Отклоняемое изменение"}})
+	change(http.StatusOK, url.Values{"action": {"card-reject-plan"}, "card": {"4"}, "confirmed": {"1"}})
+	afterReject := load()
+	if c := afterReject.Card(4); c.Points != 20 || c.PlanVersion != 2 || c.PendingPlan != nil || c.RejectedPlan == nil {
+		t.Fatalf("отклонённое изменение не должно переписывать утверждённый план: %+v", c)
+	}
+
+	closeForm.Set("points", "20")
+	closeForm.Set("confirmed", "1")
+	closeForm.Set("evidence_kind", "artifact")
+	closeForm.Set("evidence_ref", "docs:import-check")
+	closeForm.Set("evidence_note", "Отчёт принят по критериям импорта")
 	body := change(http.StatusOK, closeForm)
 	if !strings.Contains(body, `aria-label="Начислено 20 баллов · Алиса">20<span class="weight-plus" aria-hidden="true">+</span><span class="weight-author"> · Алиса</span>`) || !strings.Contains(body, "Задание закрыто, баллы начислены") {
 		t.Fatal("доска не показывает начисление")
@@ -164,18 +181,15 @@ func TestBoardTaskAward(t *testing.T) {
 	if strings.Contains(zero, `class="board-card-weight"`) {
 		t.Fatal("у карточки с нулевой ценой не должно быть метки веса")
 	}
-	change(http.StatusOK, url.Values{"action": {"card-close"}, "card": {"5"}, "column": {"1"}, "title": {"Памятка"}})
-	if err := e.app.Store.MergeAuthors(ctx, projectID, local[1].AuthorID, local[0].AuthorID); err != nil {
-		t.Fatal(err)
-	}
+	change(http.StatusOK, url.Values{"action": {"card-approve-plan"}, "card": {"5"}})
+	change(http.StatusOK, url.Values{"action": {"card-close"}, "card": {"5"}, "column": {"1"}, "title": {"Памятка"}, "confirmed": {"1"}, "evidence_kind": {"artifact"}, "evidence_ref": {"doc:checklist"}, "evidence_note": {"Памятка принята"}})
 	period := app.DefaultPeriod(7, time.Now())
-	data, err := e.app.Analyze(ctx, projectID, period, app.Scope{AuthorID: local[1].AuthorID})
+	data, err := e.app.Analyze(ctx, projectID, period, app.Scope{AuthorID: local[0].AuthorID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	events := data.Contribution.Events
-	if len(events) != 1 || events[0].Kind != zerocracy.KindBoardTask || events[0].Points != 20 ||
-		events[0].Reason != "Закрыто задание: Проверить импорт" || len(data.Snapshot.Authors) != 1 {
+	if len(events) != 1 || events[0].Kind != zerocracy.KindAccepted || events[0].Points != 20 || events[0].Reason != "Проверить импорт" || events[0].Role != "testing" {
 		t.Fatalf("журнал начислений: %+v", events)
 	}
 	b := load()
@@ -224,10 +238,10 @@ func TestDeliveryJournal(t *testing.T) {
 		post(board, form)
 	}
 	workerID, reviewerID := fmt.Sprint(people[0].AuthorID), fmt.Sprint(people[1].AuthorID)
-	boardPost(url.Values{"action": {"card-add"}, "title": {"Доставка"}, "column": {"1"}})
+	boardPost(url.Values{"action": {"card-add"}, "title": {"Доставка"}, "column": {"1"}, "author": {workerID}, "type": {"Функция"}, "size": {"M"}})
 	boardPost(url.Values{"action": {"card-move"}, "card": {"4"}, "column": {"2"}})
 	boardPost(url.Values{"action": {"card-close"}, "card": {"4"}, "column": {"3"},
-		"title": {"Доставка"}, "author": {workerID}, "type": {"Функция"}, "size": {"M"}})
+		"title": {"Доставка"}, "author": {workerID}, "type": {"Функция"}, "size": {"M"}, "confirmed": {"1"}, "evidence_kind": {"artifact"}, "evidence_ref": {"doc:delivery"}, "evidence_note": {"Принята поставка"}})
 	boardPost(url.Values{"action": {"card-delete"}, "card": {"4"}})
 
 	date := func(offset time.Duration) string { return now.Add(offset).Format("2006-01-02T15:04:05") }
@@ -326,13 +340,17 @@ func TestLinkedIssueOnlyScoredOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	post(200, url.Values{"action": {"card-close"}, "card": {"4"}, "author": {fmt.Sprint(authors[0].ID)}, "column": {"3"}, "title": {"Принято"}, "points": {"80"}})
+	if err := e.app.Store.SetAuthorVerified(ctx, p.ID, authors[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	post(200, url.Values{"action": {"card-approve-plan"}, "card": {"4"}, "author": {fmt.Sprint(authors[0].ID)}, "points": {"5"}})
+	post(200, url.Values{"action": {"card-close"}, "card": {"4"}, "author": {fmt.Sprint(authors[0].ID)}, "column": {"3"}, "title": {"Принято"}, "points": {"5"}, "confirmed": {"1"}, "evidence_kind": {"issue"}, "evidence_note": {"Подтверждена закрытая задача"}})
 	post(200, url.Values{"action": {"card-delete"}, "card": {"4"}})
 	post(400, link)
 	post(200, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Вручную"}, "points": {"25"}})
 	post(200, url.Values{"action": {"issue-link"}, "issue": {"43"}, "card": {"5"}})
 	board, err := e.app.Store.LoadBoard(ctx, p.ID)
-	if err != nil || board.Columns[0].Cards[0].Points != 0 || board.Columns[0].Cards[0].IssueIID != 43 {
+	if err != nil || board.Columns[0].Cards[0].Points != 5 || board.Columns[0].Cards[0].IssueIID != 43 {
 		t.Fatalf("связь существующей карточки: %+v %v", board, err)
 	}
 	d, err := e.app.Analyze(ctx, p.ID, app.DefaultPeriod(7, now), app.Scope{})
@@ -341,5 +359,89 @@ func TestLinkedIssueOnlyScoredOnce(t *testing.T) {
 	}
 	if d.Contribution.Total != 5 || len(d.Contribution.Events) != 1 || d.Snapshot.Delivery.AcceptedCount != 1 {
 		t.Fatalf("двойной учёт: %+v, %+v", d.Contribution, d.Snapshot.Delivery)
+	}
+}
+
+// Multiple reviewed PRs may prove one external issue, but neither may be
+// re-used for a second award or disguised as a manually attested artifact.
+func TestBoardExternalIssueClaimsLinkedPRs(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner := e.signup(t, "linked-pr-owner", "secure-password")
+	u, _, err := e.app.Store.UserByLogin(ctx, "linked-pr-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "linked evidence", RepoURL: e.repo, Provider: domain.ProviderT1Code, ProviderURL: "http://127.0.0.1:1", ProviderProjectID: "42"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	created, merged, reviewed := now.Add(-3*time.Hour), now.Add(-time.Hour), now.Add(-2*time.Hour)
+	if err := e.app.Store.SaveIssues(ctx, p.ID, []domain.Issue{{IID: 77, Title: "Delivered issue", AssigneeLogin: "alice", AssigneeName: "Alice", State: "closed", CreatedAt: created, ClosedAt: &merged}}); err != nil {
+		t.Fatal(err)
+	}
+	var mrs []domain.MergeRequest
+	for _, iid := range []int{12, 13} {
+		mrs = append(mrs, domain.MergeRequest{IID: iid, Title: fmt.Sprintf("PR %d", iid), AuthorLogin: "alice", AuthorName: "Alice", CreatedAt: created, MergedAt: &merged, State: "merged", HeadRevision: "head", ReviewsComplete: true, Reviews: []domain.Review{{AuthorLogin: "bob", AuthorName: "Bob", Kind: "approved", Revision: "head", EventKey: fmt.Sprintf("review:%d", iid), At: reviewed}}})
+	}
+	if err := e.app.Store.SaveMergeRequests(ctx, p.ID, mrs); err != nil {
+		t.Fatal(err)
+	}
+	authors, err := e.app.Store.ListAuthors(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var aid int64
+	for _, a := range authors {
+		if a.Login == "alice" {
+			aid = a.ID
+		}
+	}
+	if aid == 0 {
+		t.Fatal("missing author")
+	}
+	if err := e.app.Store.SetAuthorVerified(ctx, p.ID, aid, true); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/projects/%d/board", p.ID)
+	load := func() domain.Board {
+		b, err := e.app.Store.LoadBoard(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	post := func(want int, f url.Values) {
+		t.Helper()
+		f.Set("revision", fmt.Sprint(load().Revision))
+		resp, body := owner.post(path, f)
+		if resp.StatusCode != want {
+			t.Fatalf("%s: status=%d want=%d [%s]", f.Get("action"), resp.StatusCode, want, body)
+		}
+	}
+	issueCard := load().NextID
+	post(200, url.Values{"action": {"issue-link"}, "issue": {"77"}})
+	post(200, url.Values{"action": {"card-approve-plan"}, "card": {fmt.Sprint(issueCard)}, "points": {"7"}, "author": {fmt.Sprint(aid)}})
+	post(200, url.Values{"action": {"card-close"}, "card": {fmt.Sprint(issueCard)}, "column": {"3"}, "title": {"Delivered issue"}, "confirmed": {"1"}, "evidence_kind": {"issue"}, "linked_prs": {"#13, #12,13"}, "evidence_note": {"Both changes approved and delivered"}})
+	b := load()
+	if b.Card(issueCard).Acceptance.PRRefs != "12,13" {
+		t.Fatalf("PR claim normalization: %+v", b.Card(issueCard))
+	}
+	other := b.NextID
+	post(200, url.Values{"action": {"card-add"}, "column": {"1"}, "title": {"Second result"}, "points": {"10"}, "author": {fmt.Sprint(aid)}})
+	post(200, url.Values{"action": {"card-approve-plan"}, "card": {fmt.Sprint(other)}, "author": {fmt.Sprint(aid)}})
+	close := url.Values{"action": {"card-close"}, "card": {fmt.Sprint(other)}, "column": {"3"}, "title": {"Second result"}, "confirmed": {"1"}, "evidence_kind": {"pr"}, "evidence_ref": {"12"}, "evidence_note": {"Attempted duplicate PR"}}
+	post(409, close)
+	close.Set("evidence_kind", "artifact")
+	close.Set("evidence_ref", "https://github.com/team/repo/pull/13")
+	post(400, close)
+	d, err := e.app.Analyze(ctx, p.ID, app.DefaultPeriod(7, now), app.Scope{})
+	if err != nil || d.Contribution.Total != 7 {
+		t.Fatalf("duplicate award: %+v %v", d, err)
+	}
+	after := load()
+	if after.Card(other).Closed {
+		t.Fatal("rejected result was closed")
 	}
 }

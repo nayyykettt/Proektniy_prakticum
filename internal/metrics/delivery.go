@@ -159,6 +159,7 @@ func computeDelivery(ds *domain.Dataset, p domain.Period, f Filter, s *Snapshot,
 		if !cohort.Contains(change.ReleasedAt) || !eligible(change.AuthorID) {
 			continue
 		}
+		s.TestEvidence.observe(change)
 		mature, incident := ReleaseOutcome(change, observed)
 		if !mature {
 			if incident {

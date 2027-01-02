@@ -73,21 +73,27 @@ func QualityProfile(cur, prev metrics.Snapshot) []QualitySignal {
 	if n := c.ReviewsReady - c.ReviewsMature; n > 0 {
 		response += fmt.Sprintf(" Меньше суток наблюдения у %d.", n)
 	}
-	review := "Проверьте загрузку комментариев из Т1 Код."
+	review := "Проверьте загрузку формальных ревью провайдера."
 	if cur.Summary.MRMerged > 0 {
-		review = "Комментарий другого человека до слияния не гарантирует одобрения."
+		review = "Учитывается формальное решение независимого участника по актуальной ревизии, не обычный комментарий. Решение о доработке не равно одобрению."
 	}
 	if len(cur.UnreviewedExamples) > 0 {
 		var ids []string
 		for _, id := range cur.UnreviewedExamples {
 			ids = append(ids, fmt.Sprintf("!%d", id))
 		}
-		review = "Проверьте MR без комментария до слияния · " + strings.Join(ids, ", ") + ". Было ли парное ревью?"
+		review = "Проверьте MR без формального ревью текущей ревизии до слияния · " + strings.Join(ids, ", ") + ". Было ли парное ревью?"
+	}
+	reviewProportion := func(s metrics.Snapshot) Proportion {
+		if s.Summary.ReviewCoverage == nil || s.ReviewUnknownMR > 0 {
+			return Proportion{}
+		}
+		return proportion(s.ReviewedMR, s.Summary.MRMerged)
 	}
 	return []QualitySignal{
 		{"regression_14_share", "Регрессии и откаты за 14 дней", proportion(c.Regressions, c.MatureChanges), proportion(p.Regressions, p.MatureChanges), releases},
 		{"review_within_day_share", "Ответ за 24 часа", proportion(c.ReviewsWithinDay, c.ReviewsMature), proportion(p.ReviewsWithinDay, p.ReviewsMature), response},
-		{"review_coverage", "MR с комментарием до слияния", proportion(cur.ReviewedMR, cur.Summary.MRMerged), proportion(prev.ReviewedMR, prev.Summary.MRMerged), review},
+		{"review_coverage", "MR с формальным независимым ревью", reviewProportion(cur), reviewProportion(prev), review},
 		{"test_ratio", "Коммиты с изменениями тестов", proportion(cur.CommitsWithTests, cur.EligibleCommits), proportion(prev.CommitsWithTests, prev.EligibleCommits), "Сверьте с результатами CI. Изменение тестового файла не подтверждает прохождение тестов."},
 	}
 }

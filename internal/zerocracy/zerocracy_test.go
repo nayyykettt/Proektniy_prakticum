@@ -40,34 +40,45 @@ func dataset() *domain.Dataset {
 
 func TestEvaluate(t *testing.T) {
 	p := domain.Period{From: t0, To: day(7)}
-	c := Evaluate(dataset(), p, nil, DefaultPolicy())
-	scores := map[string]Score{}
-	for _, s := range c.Scores {
-		scores[s.Name] = s
+	ds := dataset()
+	without := Evaluate(ds, p, nil, DefaultPolicy())
+	if without.Total != 0 || len(without.Scores) != 0 || len(without.Provisional) != 3 || len(without.Overdue) != 1 {
+		t.Fatalf("activity is not credit: %+v", without)
 	}
-	// Иван: MR 10 + компактный 5 + задача size::M 10 + коммит со ссылкой 1 = 26.
-	if got := scores["Иван"].Points; got != 26 {
-		t.Errorf("Иван: %d баллов, breakdown %v", got, scores["Иван"].Breakdown)
+	ds.ScoreResultEvents = []domain.ScoreResultEvent{
+		{EventKey: "card:1", ResultKey: "issue:1", AuthorID: 1, AuthorName: "Иван", Points: 7, Budget: 10, At: day(2), PRIDs: []int{1}, PolicyVersion: 1},
+		{EventKey: "card:2", ResultKey: "issue:1", AuthorID: 2, AuthorName: "Анна", Points: 3, Budget: 10, At: day(2), PolicyVersion: 1},
+		{EventKey: "card:3", ResultKey: "board:3", AuthorID: 1, AuthorName: "Иван", Points: 5, Budget: 5, At: day(1), Legacy: true},
 	}
-	// Анна: MR 10 − огромный 5 − без ревью 3 + ревью (3 + 5 комм. в зачёт) − просрочка 2 = 8.
-	if got := scores["Анна"].Points; got != 8 {
-		t.Errorf("Анна: %d баллов, breakdown %v", got, scores["Анна"].Breakdown)
+	ds.BoardAwards = []domain.BoardAward{{CardID: 1, AuthorID: 1, Points: 7, ClosedAt: day(2)}}
+	got := Evaluate(ds, p, nil, DefaultPolicy())
+	if got.Total != 15 || got.AcceptedTotal != 10 || got.LegacyTotal != 5 || len(got.Events) != 3 || got.Scores[0].AcceptedPoints != 7 || got.Scores[0].Share != 70 || len(got.Provisional) != 1 {
+		t.Fatalf("accepted + legacy: %+v", got)
 	}
-	if c.Scores[0].Name != "Иван" || c.Total != 34 {
-		t.Errorf("порядок/итог: %+v total=%d", c.Scores, c.Total)
+	pol := DefaultPolicy()
+	pol.IssueClosed = 100
+	pol.MRMerged = 100
+	pol.CommitLinked = 100
+	again := Evaluate(ds, p, nil, pol)
+	if again.Total != got.Total || again.AcceptedTotal != got.AcceptedTotal {
+		t.Fatal("retrospective repricing")
 	}
-	// Воспроизводимость.
-	again := Evaluate(dataset(), p, nil, DefaultPolicy())
-	if again.Total != c.Total || len(again.Events) != len(c.Events) {
-		t.Error("оценка должна быть детерминированной")
-	}
-	// Фильтр команды.
-	only := Evaluate(dataset(), p, metrics.Filter{1: true}, DefaultPolicy())
-	if len(only.Scores) != 1 || only.Scores[0].Name != "Иван" {
-		t.Errorf("фильтр: %+v", only.Scores)
+	only := Evaluate(ds, p, metrics.Filter{1: true}, DefaultPolicy())
+	if len(only.Scores) != 1 || only.AcceptedTotal != 7 || only.LegacyTotal != 5 {
+		t.Fatalf("scope: %+v", only)
 	}
 }
 
+func TestIssueBudgetZeroLabel(t *testing.T) {
+	pol := DefaultPolicy()
+	pol.LabelPoints["zero"] = 0
+	if n, _ := IssuePoints(domain.Issue{Labels: []string{"zero"}}, pol); n != 0 {
+		t.Fatal("zero budget", n)
+	}
+	if n, _ := IssuePoints(domain.Issue{Labels: []string{"unknown"}}, pol); n != pol.IssueClosed {
+		t.Fatal("fallback", n)
+	}
+}
 func TestSuggest(t *testing.T) {
 	s := Suggest(dataset(), day(5), nil, 0)
 	if len(s) != 2 {

@@ -164,6 +164,28 @@ func (h *Handler) mergeAuthors(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, fmt.Sprintf("/projects/%d/settings", p.ID), "merged")
 }
 
+func (h *Handler) verifyAuthor(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.project(w, r)
+	if !ok {
+		return
+	}
+	aid, err := httpx.PathID(r, "aid")
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	value := r.PostFormValue("verified")
+	if value != "true" && value != "false" {
+		h.fail(w, r, domain.ErrInvalid)
+		return
+	}
+	if err := h.App.Store.SetAuthorVerified(r.Context(), p.ID, aid, value == "true"); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, fmt.Sprintf("/projects/%d/settings?msg=saved#identities", p.ID), http.StatusSeeOther)
+}
+
 type statusColor struct{ Key, Title, Default string }
 
 var statusColors = []statusColor{

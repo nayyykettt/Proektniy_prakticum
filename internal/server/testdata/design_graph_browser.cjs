@@ -151,6 +151,9 @@ async function run() {
       await goto("/projects", "!!document.querySelector('.project-grid')");
       requireHeader(await value(visibleLogout),"catalog visible CSRF logout@"+width);
       requireHeader(await value("!document.querySelector('.topbar .tabs,.topbar .menu-toggle')"),"catalog has no project tabs@"+width);
+      await wait("!!document.querySelector('#tp-status')", "offline toolbar initialized");
+      if(width>=641) await check("(()=>{const c=document.querySelector('#offline-controls').getBoundingClientRect(),p=document.querySelector('#tp-panel').getBoundingClientRect(),s=document.querySelector('#tp-status').getBoundingClientRect();return Math.abs(p.left-c.left)<1 && Math.abs(s.left-p.right-16)<1 && Math.abs((s.top+s.bottom)-(p.top+p.bottom))<2;})()", "offline label and connection status adjacent");
+      await noPageOverflow("offline toolbar@"+width);
       await screenshot("header-catalog-"+width);
       await goto("/projects/"+project, "document.querySelector('.topbar .tabs [aria-current]')?.textContent.trim()==='Обзор'");
       let refClosed,refOpen;
@@ -173,7 +176,7 @@ async function run() {
             maxWidth:getComputedStyle(document.querySelector('main.page')).maxWidth,
             details:[...document.querySelectorAll('.dashboard-delivery-summary dt')].map(e=>e.textContent.trim())
           }})()`);
-          const expected=label==="Обзор"?["Индекс качества","Коммиты","Коммиты с тестами","Разработчики"]:["Индекс качества","Коммиты с тестами","Rework rate","Bus factor"];
+          const expected=label==="Обзор"?["Наблюдаемые практики","Коммиты","Коммиты с изменениями тестовых файлов","Авторы с активностью"]:["Наблюдаемые практики","Коммиты с изменениями тестовых файлов","Rework rate","Bus factor"];
           assert.deepEqual(cards.labels,expected,"restored KPI order "+label);
           assert.ok(cards.values.every(v=>v && !/undefined|NaN/.test(v)),"real KPI values");
           assert.equal(cards.columns,width<=760?2:4,"responsive KPI grid");

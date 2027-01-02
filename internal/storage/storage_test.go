@@ -131,7 +131,7 @@ func TestImportedProjectKeepsSource(t *testing.T) {
 	}
 }
 
-func TestAuthorIdentityLinksGitAndProvider(t *testing.T) {
+func TestAuthorIdentityRequiresExplicitGitProviderLink(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	p := &domain.Project{Name: "p", RepoURL: "x", Provider: domain.ProviderT1Code}
@@ -158,8 +158,8 @@ func TestAuthorIdentityLinksGitAndProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	authors, _ := s.ListAuthors(ctx, p.ID)
-	if len(authors) != 2 {
-		t.Fatalf("ожидалось 2 автора (Иван, Анна), got %+v", authors)
+	if len(authors) != 3 {
+		t.Fatalf("провайдер и Git не должны склеиваться по имени: %+v", authors)
 	}
 	ds, err := s.LoadDataset(ctx, p.ID, at.Add(24*time.Hour))
 	if err != nil {
@@ -168,28 +168,24 @@ func TestAuthorIdentityLinksGitAndProvider(t *testing.T) {
 	if len(ds.Commits) != 2 || len(ds.Commits[0].Files) != 1 {
 		t.Fatalf("commits: %+v", ds.Commits)
 	}
-	if ds.MergeRequests[0].AuthorID != ds.Commits[0].AuthorID {
-		t.Fatal("MR и коммит одного человека должны указывать на одного автора")
+	gitID, providerID := ds.Commits[0].AuthorID, ds.MergeRequests[0].AuthorID
+	if gitID == providerID || ds.Authors[gitID].Verified || !ds.Authors[providerID].Verified {
+		t.Fatalf("непроверенный Git и учётная запись провайдера: %+v", ds.Authors)
 	}
 	if len(ds.MergeRequests[0].Reviews) != 1 {
 		t.Fatal("ревью не сохранено")
 	}
 
-	// Слияние авторов переносит активность.
-	var ivan, anna int64
-	for _, a := range authors {
-		if a.Login == "anna" {
-			anna = a.ID
-		} else {
-			ivan = a.ID
-		}
-	}
-	if err := s.MergeAuthors(ctx, p.ID, ivan, anna); err != nil {
+	// Explicitly confirmed merge, not a name-based guess.
+	if err := s.MergeAuthors(ctx, p.ID, providerID, gitID); err != nil {
 		t.Fatal(err)
 	}
-	authors, _ = s.ListAuthors(ctx, p.ID)
-	if len(authors) != 1 {
-		t.Fatalf("после слияния ожидался 1 автор, got %d", len(authors))
+	ds, err = s.LoadDataset(ctx, p.ID, at.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ds.Authors) != 2 || ds.Commits[0].AuthorID != providerID || ds.MergeRequests[0].AuthorID != providerID || !ds.Authors[providerID].Verified {
+		t.Fatalf("подтверждённое объединение: %+v", ds.Authors)
 	}
 }
 
