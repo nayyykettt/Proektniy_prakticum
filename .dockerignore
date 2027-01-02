@@ -29,3 +29,5 @@ coverage.out
 **/*.prof
 DESIGN.md
 docs
+
+**/node_modules

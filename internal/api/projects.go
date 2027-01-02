@@ -6,6 +6,7 @@ import (
 	"teampulse/internal/app"
 	"teampulse/internal/domain"
 	"teampulse/internal/httpx"
+	"teampulse/internal/telemetry"
 )
 
 // ListProjects — проекты, доступные текущему запросу.
@@ -103,7 +104,7 @@ func (h *Handler) sync(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, res)
 		return
 	}
-	if err := h.App.SyncAsync(id); err != nil {
+	if err := h.App.SyncAsyncRequest(id, telemetry.RequestID(r.Context())); err != nil {
 		h.fail(w, err)
 		return
 	}

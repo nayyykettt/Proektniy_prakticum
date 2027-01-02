@@ -228,7 +228,7 @@ func (h *Handler) errorPage(w http.ResponseWriter, r *http.Request, status int, 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	status, msg := httpx.StatusOf(err)
 	if status >= 500 {
-		h.App.Log.Error("ошибка страницы", "path", r.URL.Path, "err", err)
+		h.App.Log.Error("ошибка страницы", "route", r.Pattern, "request_id", w.Header().Get("X-Request-ID"), "err", err)
 	}
 	h.errorPage(w, r, status, msg)
 }

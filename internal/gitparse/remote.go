@@ -13,6 +13,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport/client"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 
+	"teampulse/internal/retry"
 	"teampulse/internal/secure"
 )
 
@@ -37,20 +38,38 @@ func (t remoteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, err
 }
 
-// При обрыве TLS до получения ответа повторяем только чтение Git.
+// Повторяем только чтение Git при обрывах, 429 и временных ошибках сервера.
 // Уже начатый поток pack и операции push не переигрываем.
 func roundTripGit(transport http.RoundTripper, req *http.Request) (*http.Response, error) {
-	retry := req.Method == http.MethodGet && req.Body == nil ||
+	replayable := req.Method == http.MethodGet && req.Body == nil ||
 		req.Method == http.MethodPost && req.GetBody != nil && strings.HasSuffix(req.URL.Path, "/git-upload-pack")
 	for attempt := 0; ; attempt++ {
 		res, err := transport.RoundTrip(req)
-		if !retry || attempt >= 4 || !(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)) {
+		if !replayable || attempt >= 4 {
 			return res, err
+		}
+		var hint string
+		if err == nil {
+			switch res.StatusCode {
+			case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+				hint = res.Header.Get("Retry-After")
+			default:
+				return res, nil
+			}
+		} else if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, syscall.ECONNRESET) {
+			return res, err
+		}
+		delay := retry.Delay(200*time.Millisecond<<attempt, hint)
+		if delay > 30*time.Second {
+			return res, err
+		}
+		if res != nil {
+			res.Body.Close()
 		}
 		select {
 		case <-req.Context().Done():
 			return nil, req.Context().Err()
-		case <-time.After(200 * time.Millisecond << attempt):
+		case <-time.After(delay):
 		}
 		req = req.Clone(req.Context())
 		if req.GetBody != nil {

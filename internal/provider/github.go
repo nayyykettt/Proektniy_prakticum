@@ -17,7 +17,9 @@ import (
 
 	"teampulse/internal/domain"
 	"teampulse/internal/metrics"
+	"teampulse/internal/retry"
 	"teampulse/internal/secure"
+	"teampulse/internal/telemetry"
 )
 
 type GitHub struct {
@@ -40,6 +42,8 @@ func NewGitHub(raw, token string) *GitHub {
 	}
 	return &GitHub{base: "https://api.github.com/repos" + repo, token: token, client: secure.NewRemoteClient(false, 25*time.Second)}
 }
+
+func (g *GitHub) Observe(m *telemetry.Metrics) { m.ObserveClient("github", g.client) }
 
 // RetryAt используется фоновым обработчиком и при точечном обновлении PR.
 func (g *GitHub) RetryAt() time.Time { return g.retryAt }
@@ -93,16 +97,19 @@ func (g *GitHub) request(ctx context.Context, method, path string, input, out an
 		}
 		res, err := g.client.Do(req)
 		if err != nil || res.StatusCode >= 500 {
+			var hint string
 			if res != nil {
+				hint = res.Header.Get("Retry-After")
 				res.Body.Close()
 			}
-			if attempt >= 4 || method != "GET" {
+			delay := retry.Delay(250*time.Millisecond<<attempt, hint)
+			if attempt >= 4 || method != "GET" || delay > 30*time.Second {
 				return false, errors.New("GitHub временно недоступен")
 			}
 			select {
 			case <-ctx.Done():
 				return false, ctx.Err()
-			case <-time.After(250 * time.Millisecond << attempt):
+			case <-time.After(delay):
 			}
 			continue
 		}

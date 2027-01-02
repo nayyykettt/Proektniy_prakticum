@@ -1,0 +1,8 @@
+{
+  "name": "teampulse-ui-tests",
+  "private": true,
+  "devDependencies": {
+    "jsdom": "31.3.0",
+    "playwright": "1.66.1"
+  }
+}

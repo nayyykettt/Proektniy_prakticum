@@ -47,18 +47,35 @@ func open(ctx context.Context, src, dir, token string) (*git.Repository, error) 
 		auth = &githttp.BasicAuth{Username: "oauth2", Password: token}
 	}
 	if repo, err := git.PlainOpen(dir); err == nil {
-		// Не передаём токен по адресу из устаревшего или изменённого кеша.
-		origin, err := repo.Remote("origin")
-		if err != nil || len(origin.Config().URLs) != 1 || origin.Config().URLs[0] != src {
+		// A SIGKILL during the first clone can leave a valid bare store whose
+		// local HEAD never got published. Fetch alone only updates remote refs
+		// and cannot repair that HEAD. Re-clone this managed cache.
+		origin, originErr := repo.Remote("origin")
+		_, headErr := repo.Head()
+		unborn := errors.Is(headErr, plumbing.ErrReferenceNotFound)
+		switch {
+		case originErr != nil:
+			// PlainInit may also have finished before origin was configured.
+			if !(unborn && errors.Is(originErr, git.ErrRemoteNotFound)) {
+				return nil, errors.New("адрес origin в локальном клоне не совпадает с адресом проекта")
+			}
+		case len(origin.Config().URLs) != 1 || origin.Config().URLs[0] != src:
+			// Never reuse or replace an unexpected origin, even with no HEAD.
 			return nil, errors.New("адрес origin в локальном клоне не совпадает с адресом проекта")
+		case !unborn:
+			if headErr != nil {
+				return nil, fmt.Errorf("чтение HEAD локального клона: %w", headErr)
+			}
+			err = origin.FetchContext(ctx, &git.FetchOptions{RemoteURL: src, Auth: auth, Force: true, Prune: true, Tags: git.NoTags})
+			if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
+				return nil, describe(err)
+			}
+			return repo, nil
 		}
-		err = origin.FetchContext(ctx, &git.FetchOptions{RemoteURL: src, Auth: auth, Force: true, Prune: true, Tags: git.NoTags})
-		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
-			return nil, describe(err)
-		}
-		return repo, nil
 	}
-	_ = os.RemoveAll(dir) // остатки прерванного клонирования
+	if err := os.RemoveAll(dir); err != nil {
+		return nil, fmt.Errorf("очистка неполного локального клона: %w", err)
+	}
 	repo, err := git.PlainCloneContext(ctx, dir, true, &git.CloneOptions{URL: src, Auth: auth, Tags: git.NoTags})
 	if err != nil {
 		_ = os.RemoveAll(dir)

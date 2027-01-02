@@ -170,15 +170,11 @@ func (s *Store) SetSyncState(ctx context.Context, id int64, status, syncErr, las
 		args = append(args, lastSHA)
 	}
 	q += ` WHERE id=?`
-	_, err := s.db.ExecContext(ctx, q, append(args, id)...)
-	return err
-}
-
-// ResetRunningSyncs сбрасывает зависшие статусы после рестарта сервиса.
-func (s *Store) ResetRunningSyncs(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE projects SET sync_status=?, sync_error=? WHERE sync_status=?`,
-		domain.SyncFailed, "синхронизация прервана перезапуском сервиса", domain.SyncRunning)
-	return err
+	res, err := s.db.ExecContext(ctx, q, append(args, id)...)
+	if err != nil {
+		return err
+	}
+	return mustAffect(res)
 }
 
 func nullID(id int64) any {

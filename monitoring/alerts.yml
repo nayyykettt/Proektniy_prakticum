@@ -1,0 +1,28 @@
+groups:
+  - name: teampulse
+    rules:
+      - alert: TeamPulseUnavailable
+        expr: up{job="teampulse"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Метрики TeamPulse недоступны минуту
+      - alert: TeamPulseNotReady
+        expr: teampulse_ready{job="teampulse"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Проверка готовности TeamPulse не проходит минуту
+      - alert: TeamPulseSyncFailure
+        expr: sum(increase(teampulse_sync_duration_seconds_count{result="failed"}[5m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Синхронизация завершилась ошибкой
+      - alert: TeamPulseServerErrors
+        expr: |
+          sum(rate(teampulse_http_requests_total{status="5xx"}[5m]))
+            / sum(rate(teampulse_http_requests_total[5m])) > 0.05
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Более 5% ответов с ошибкой сервера

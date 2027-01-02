@@ -17,12 +17,22 @@ func (a *App) RefreshPulls(ctx context.Context, id int64) error {
 		return domain.ErrSyncActive
 	}
 	defer a.release(id)
+	if err := a.enterImport(ctx); err != nil {
+		return err
+	}
+	defer a.leaveImport()
 	p, err := a.Store.GetProject(ctx, id)
 	if err != nil {
 		return err
 	}
 	if p.Provider != domain.ProviderT1Code {
-		return a.syncGitHub(ctx, p)
+		err := a.syncGitHub(ctx, p)
+		// Manual refresh successfully stored an incremental batch; its warning
+		// is already visible in the PR view.
+		if errors.Is(err, provider.ErrPartialPulls) {
+			return nil
+		}
+		return err
 	}
 	token, err := a.Box.Decrypt(p.TokenEnc)
 	if err != nil {
@@ -47,9 +57,6 @@ func (a *App) RefreshPulls(ctx context.Context, id int64) error {
 	if err != nil {
 		return invalid("Т1 Код недоступен, проверьте подключение и права")
 	}
-	if err = a.Store.SaveMergeRequests(ctx, id, mrs); err != nil {
-		return err
-	}
 	return a.cacheT1(ctx, p.ID, mrs, client)
 }
 
@@ -59,7 +66,11 @@ func (a *App) cacheT1(ctx context.Context, id int64, mrs []domain.MergeRequest, 
 		return err
 	}
 	if t1, ok := client.(*provider.T1Code); ok {
-		_ = t1.ReviewMembers(ctx, &meta)
+		meta.AccessError = ""
+		if e := t1.ReviewMembers(ctx, &meta); e != nil {
+			meta.AccessError = "Т1 Код не вернул участников проекта"
+			a.Log.Warn(meta.AccessError, "project", id, "err", e)
+		}
 	}
 	byID := map[int]*domain.Pull{}
 	for _, p := range old {
@@ -94,7 +105,7 @@ func (a *App) cacheT1(ctx context.Context, id int64, mrs []domain.MergeRequest, 
 	if err = a.indexPulls(ctx, id, pulls, meta); err != nil {
 		return err
 	}
-	return a.Store.SavePulls(ctx, id, pulls, meta)
+	return a.Store.SaveSyncedPulls(ctx, id, pulls, meta, mrs)
 }
 
 func (a *App) syncGitHub(ctx context.Context, p domain.Project) error {
@@ -155,7 +166,10 @@ func (a *App) syncGitHub(ctx context.Context, p domain.Project) error {
 	if err = a.Store.SaveSyncedPulls(ctx, p.ID, pulls, meta, mrs); err != nil {
 		return err
 	}
-	if fetchErr != nil && !errors.Is(fetchErr, provider.ErrPartialPulls) {
+	if errors.Is(fetchErr, provider.ErrPartialPulls) {
+		return fetchErr
+	}
+	if fetchErr != nil {
 		return invalid("%s", meta.Warning)
 	}
 	return nil
@@ -166,6 +180,10 @@ func (a *App) RefreshOnePull(ctx context.Context, id int64, iid int) error {
 		return domain.ErrSyncActive
 	}
 	defer a.release(id)
+	if err := a.enterImport(ctx); err != nil {
+		return err
+	}
+	defer a.leaveImport()
 	p, err := a.Store.GetProject(ctx, id)
 	if err != nil {
 		return err

@@ -234,7 +234,7 @@ TeamPulse без пути, задайте `COOKIE_SECURE=true` и передав
 - **VPS**: `docker compose up -d`, перед сервисом — Caddy/nginx с HTTPS, `COOKIE_SECURE=true`.
 - **Render / Fly.io / Railway**: деплой из Dockerfile, подключите постоянный том в `/data`, задайте переменные окружения из `.env.example`.
 
-Проверка живости: `GET /healthz`.
+Проверка живости — `GET /livez`. Готовность с проверкой БД — `GET /readyz` или `GET /healthz`.
 
 ## Командная строка
 
@@ -246,11 +246,14 @@ TeamPulse без пути, задайте `COOKIE_SECURE=true` и передав
 ./bin/teampulse report -project 1 -from 2026-09-01 -to 2026-09-30 -format md -out report.md
 ```
 
+[Резервирование и восстановление](docs/recovery.md) описывает команды `backup -out`, `verify -in`, `restore -in … -out …` и хранение ключа. Для одной БД допускается один активный процесс импорта. При работающем сервере запускайте синхронизацию через веб или API.
+
 ## Конфигурация
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | адрес сервера |
+| `METRICS_PORT` | `0` | отдельный loopback-порт Prometheus, 0 отключает сбор по HTTP |
 | `DATA_DIR` | `./data` | БД и клоны репозиториев |
 | `APP_SECRET` | генерируется в `DATA_DIR/secret.key` | ключ шифрования токенов и подписи сессий (≥16 символов) |
 | `TRUST_LOCAL_PROXY` | `false` | доверять X-Real-IP от прокси на loopback для ограничения попыток входа и регистрации |
@@ -331,12 +334,13 @@ curl -H "Authorization: Bearer $API_TOKEN" "localhost:8080/api/projects/1/metric
 
 ```bash
 make test              # go vet + модульные и HTTP-тесты с -race
-make test-ui           # интерфейс в jsdom и опционально в Chromium
+make test-ui-ci        # jsdom, Chromium и Firefox после установки зависимостей
 make test-integration  # полный цикл на реальном публичном репозитории (нужен интернет)
+make test-load         # временная БД, локальные Git и HTTP, Linux или macOS
 make cover
 ```
 
-Для `make test-ui` нужны Node.js и jsdom. [Инструкция по запуску](docs/test-cases.md#регрессия-трёх-режимов-графа-pr-и-адаптивного-интерфейса) включает настройку Chromium.
+[CI/CD и откат](docs/ci-cd.md) описывает обязательные проверки GitHub Actions, установку браузеров, выпуск в GHCR и настройку тестового стенда. [Сценарии интерфейса](docs/test-cases.md#регрессия-трёх-режимов-графа-pr-и-адаптивного-интерфейса) можно запускать локально.
 
 Для дополнительной проверки на реальном Т1 Код задайте в окружении `TP_IT_T1_URL` (HTTPS),
 `TP_IT_T1_PROJECT` и `TP_IT_T1_TOKEN` с правами чтения. Команда `make test-integration` прочитает
@@ -349,12 +353,13 @@ MR и задачи тестового проекта и создаст отчё�
 ## Структура
 
 ```
-cmd/teampulse/        точка входа: serve | sync | report | healthcheck
+cmd/teampulse/        точка входа: serve | sync | report | healthcheck | backup | verify | restore
 internal/config       настройки из окружения
 internal/domain       модели предметной области
 internal/storage      SQLite, встроенные миграции
 internal/gitparse     клонирование и разбор истории Git
-internal/provider     интеграция с Т1 Код (GitLab API v4)
+internal/provider     GitHub и Т1 Код (GitLab API v4)
+internal/telemetry    технические метрики Prometheus
 internal/metrics      расчёт метрик
 internal/analysis     тренды и рекомендации
 internal/zerocracy    баллы и распределение задач
@@ -375,3 +380,9 @@ docs/                 документация проекта
 
 
 Совместимость с настоящим Т1 Код и публичный деплой требуют отдельной проверки с доступом к сервису и хостингу.
+
+## Эксплуатация
+
+[Архитектурные решения](docs/decisions.md) · [Нагрузочные испытания](docs/load.md) · [Проверки отказов](docs/failure-tests.md) · [Восстановление синхронизации](docs/sync.md)
+
+[Технический мониторинг](docs/monitoring.md) включает необязательный профиль Compose с Prometheus и Grafana.
