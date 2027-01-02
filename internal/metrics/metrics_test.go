@@ -41,9 +41,9 @@ func dataset() *domain.Dataset {
 			commit("c5", 2, at(3, 11), "chore: bump deps", domain.FileChange{Path: "go.sum", Additions: 999, Excluded: true}),
 		},
 		MergeRequests: []domain.MergeRequest{
-			{IID: 1, AuthorID: 1, CreatedAt: at(0, 9), MergedAt: ptrT(at(1, 9)), Additions: 12, Deletions: 2,
-				Reviews: []domain.Review{{AuthorID: 2, At: at(0, 11)}}},
-			{IID: 2, AuthorID: 2, CreatedAt: at(2, 9), MergedAt: ptrT(at(4, 9)), Additions: 500, Deletions: 0},
+			{IID: 1, AuthorID: 1, CreatedAt: at(0, 9), MergedAt: ptrT(at(1, 9)), Additions: 12, Deletions: 2, ReviewsComplete: true, HeadRevision: "v1",
+				Reviews: []domain.Review{{AuthorID: 2, At: at(0, 11), EventKey: "review:1", Kind: "approved", Revision: "v1"}}},
+			{IID: 2, AuthorID: 2, CreatedAt: at(2, 9), MergedAt: ptrT(at(4, 9)), Additions: 500, Deletions: 0, ReviewsComplete: true, HeadRevision: "v1"},
 			{IID: 3, AuthorID: 2, CreatedAt: at(3, 9), Additions: -1, Deletions: -1},
 		},
 		Issues: []domain.Issue{

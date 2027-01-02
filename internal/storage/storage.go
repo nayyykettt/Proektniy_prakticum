@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"teampulse/internal/secure"
@@ -25,7 +26,8 @@ var migrations embed.FS
 
 // Store — доступ к базе данных.
 type Store struct {
-	db *sql.DB
+	db                 *sql.DB
+	defaultScorePolicy atomic.Value
 }
 
 // Open открывает (или создаёт) базу и применяет миграции.

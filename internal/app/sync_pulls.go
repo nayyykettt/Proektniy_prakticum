@@ -37,6 +37,9 @@ func (a *App) RefreshPulls(ctx context.Context, id int64) error {
 		return err
 	}
 	since := meta.Updated
+	if meta.ReviewEventVersion < 2 {
+		since = time.Time{}
+	}
 	if !since.IsZero() {
 		since = since.Add(-time.Hour)
 	}
@@ -64,6 +67,7 @@ func (a *App) cacheT1(ctx context.Context, id int64, mrs []domain.MergeRequest, 
 	}
 	var pulls []*domain.Pull
 	meta.Updated = time.Now().UTC()
+	meta.ReviewEventVersion = 2
 	meta.Warning = ""
 	for _, mr := range mrs {
 		pull := mr.Details
@@ -144,7 +148,11 @@ func (a *App) syncGitHub(ctx context.Context, p domain.Project) error {
 	if err = a.indexPulls(ctx, p.ID, changed, meta); err != nil {
 		return err
 	}
-	if err = a.Store.SavePulls(ctx, p.ID, pulls, meta); err != nil {
+	mrs := make([]domain.MergeRequest, 0, len(pulls))
+	for _, pr := range pulls {
+		mrs = append(mrs, provider.NormalizeGitHubPull(pr, meta))
+	}
+	if err = a.Store.SaveSyncedPulls(ctx, p.ID, pulls, meta, mrs); err != nil {
 		return err
 	}
 	if fetchErr != nil && !errors.Is(fetchErr, provider.ErrPartialPulls) {
@@ -205,7 +213,7 @@ func (a *App) RefreshOnePull(ctx context.Context, id int64, iid int) error {
 	} else if err = a.indexPulls(ctx, id, one, meta); err != nil {
 		return err
 	}
-	return a.Store.SavePulls(ctx, id, one, meta)
+	return a.Store.SaveSyncedPulls(ctx, id, one, meta, []domain.MergeRequest{provider.NormalizeGitHubPull(updated, meta)})
 }
 
 func quotaWait(at time.Time) error {

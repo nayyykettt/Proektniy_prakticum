@@ -64,6 +64,10 @@ type Author struct {
 	Name  string `json:"name"`
 	Email string `json:"email,omitempty"`
 	Login string `json:"login,omitempty"`
+	// Verified identifies an account or manually confirmed participant, not proof
+	// of who typed any particular Git change.
+	Verified           bool   `json:"verified"`
+	VerificationSource string `json:"verification_source,omitempty"`
 }
 
 // FileChange — изменение одного файла в коммите.
@@ -103,35 +107,45 @@ func (c Commit) LocalTime() time.Time {
 
 // MergeRequest — merge request из Т1 Код.
 type MergeRequest struct {
-	Details       *Pull      `json:"-"`
-	ProjectID     int64      `json:"-"`
-	IID           int        `json:"iid"`
-	Title         string     `json:"title"`
-	AuthorID      int64      `json:"author_id"`
-	AuthorLogin   string     `json:"author_login"`
-	AuthorName    string     `json:"author_name"`
-	State         string     `json:"state"` // opened | merged | closed
-	CreatedAt     time.Time  `json:"created_at"`
-	MergedAt      *time.Time `json:"merged_at,omitempty"`
-	ClosedAt      *time.Time `json:"closed_at,omitempty"`
-	FirstReviewAt *time.Time `json:"first_review_at,omitempty"`
-	Additions     int        `json:"additions"` // -1, если размер неизвестен
-	Deletions     int        `json:"deletions"`
-	Comments      int        `json:"comments"`
-	Reviews       []Review   `json:"reviews,omitempty"`
+	ProviderAuthorID int64      `json:"provider_author_id,omitempty"`
+	ReviewsComplete  bool       `json:"reviews_complete"`
+	HeadRevision     string     `json:"head_revision,omitempty"`
+	ProviderBot      bool       `json:"provider_bot,omitempty"`
+	Details          *Pull      `json:"-"`
+	ProjectID        int64      `json:"-"`
+	IID              int        `json:"iid"`
+	Title            string     `json:"title"`
+	AuthorID         int64      `json:"author_id"`
+	AuthorLogin      string     `json:"author_login"`
+	AuthorName       string     `json:"author_name"`
+	State            string     `json:"state"` // opened | merged | closed
+	CreatedAt        time.Time  `json:"created_at"`
+	MergedAt         *time.Time `json:"merged_at,omitempty"`
+	ClosedAt         *time.Time `json:"closed_at,omitempty"`
+	FirstReviewAt    *time.Time `json:"first_review_at,omitempty"`
+	Additions        int        `json:"additions"` // -1, если размер неизвестен
+	Deletions        int        `json:"deletions"`
+	Comments         int        `json:"comments"`
+	Reviews          []Review   `json:"reviews,omitempty"`
 }
 
 // Review — участие разработчика в ревью MR (комментарии или approve).
 type Review struct {
-	AuthorID    int64     `json:"author_id"`
-	AuthorLogin string    `json:"author_login"`
-	AuthorName  string    `json:"author_name"`
-	At          time.Time `json:"at"`
-	Comments    int       `json:"comments"`
+	EventKey        string    `json:"event_key,omitempty"`
+	Kind            string    `json:"kind,omitempty"`
+	Revision        string    `json:"revision,omitempty"`
+	Paths           []string  `json:"paths,omitempty"`
+	ProviderActorID int64     `json:"provider_actor_id,omitempty"`
+	AuthorID        int64     `json:"author_id"`
+	AuthorLogin     string    `json:"author_login"`
+	AuthorName      string    `json:"author_name"`
+	At              time.Time `json:"at"`
+	Comments        int       `json:"comments"`
 }
 
 // Issue — задача из Т1 Код.
 type Issue struct {
+	AssigneeBot   bool       `json:"assignee_bot,omitempty"`
 	ProjectID     int64      `json:"-"`
 	IID           int        `json:"iid"`
 	Title         string     `json:"title"`
@@ -202,11 +216,15 @@ type FileTotal struct {
 
 // Dataset — все данные проекта, нужные для расчёта метрик.
 type Dataset struct {
-	Authors        map[int64]Author
-	EarlierChanges []FileTotal
-	Commits        []Commit // по возрастанию AuthoredAt
-	MergeRequests  []MergeRequest
-	Issues         []Issue
-	BoardAwards    []BoardAward
-	Delivery       DeliveryData
+	// nil: project-wide. Non-nil: observed historical membership, even when empty.
+	TeamMemberships   []TeamMembership
+	Authors           map[int64]Author
+	EarlierChanges    []FileTotal
+	Commits           []Commit // по возрастанию AuthoredAt
+	MergeRequests     []MergeRequest
+	Issues            []Issue
+	BoardAwards       []BoardAward
+	ScoreResultEvents []ScoreResultEvent
+	ScoreLedgerLoaded bool
+	Delivery          DeliveryData
 }

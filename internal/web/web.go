@@ -91,6 +91,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	page("POST /projects/{id}/delivery", h.updateDelivery)
 	page("POST /projects/{id}/board", h.updateBoard)
 	page("POST /projects/{id}/scoring", h.saveScoring)
+	page("POST /projects/{id}/scoring/correct", h.correctScoring)
 	page("POST /projects/{id}/sync", h.sync)
 	page("GET /projects/{id}/authors/{aid}", h.author)
 	page("GET /projects/{id}/reports", h.reports)
@@ -104,6 +105,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	page("POST /projects/{id}/teams", h.saveTeam)
 	page("POST /projects/{id}/teams/{tid}/delete", h.deleteTeam)
 	page("POST /projects/{id}/authors/merge", h.mergeAuthors)
+	page("POST /projects/{id}/authors/{aid}/verify", h.verifyAuthor)
 }
 
 func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +191,8 @@ var flashes = map[string]string{
 	"team": "Команда сохранена.", "team_deleted": "Команда удалена.", "merged": "Авторы объединены.",
 	"account_deleted": "Аккаунт удалён.",
 	"registered":      "Аккаунт создан. Добавьте первый проект.",
-	"scoring":         "Правила оценки сохранены, баллы пересчитаны.",
+	"scoring":         "Новая версия правил сохранена. Уже принятые результаты не изменены.",
+	"score_corrected": "Поправка добавлена в журнал. Исходное начисление сохранено.",
 	"board_saved":     "Доска обновлена.",
 	"board_closed":    "Задание закрыто.",
 	"board_awarded":   "Задание закрыто, баллы начислены.",

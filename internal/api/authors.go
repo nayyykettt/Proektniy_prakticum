@@ -40,10 +40,34 @@ func (h *Handler) author(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// requireProjectOwnerSession is deliberately narrower than ordinary API
+// access: ingestion service tokens may read/collect source data but may not
+// attest personal identities or edit the historical team roster.
+func (h *Handler) requireProjectOwnerSession(w http.ResponseWriter, r *http.Request, projectID int64) bool {
+	actor := httpx.User(r).ID
+	if actor == 0 || httpx.IsService(r) {
+		httpx.JSONError(w, http.StatusForbidden, "Требуется авторизованный владелец проекта")
+		return false
+	}
+	p, err := h.App.Store.GetProject(r.Context(), projectID)
+	if err != nil {
+		h.fail(w, err)
+		return false
+	}
+	if p.OwnerID != actor {
+		h.fail(w, domain.ErrNotFound)
+		return false
+	}
+	return true
+}
+
 func (h *Handler) mergeAuthors(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r, "id")
 	if err != nil {
 		h.fail(w, err)
+		return
+	}
+	if !h.requireProjectOwnerSession(w, r, id) {
 		return
 	}
 	var in struct {
@@ -55,6 +79,38 @@ func (h *Handler) mergeAuthors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.App.Store.MergeAuthors(r.Context(), id, in.TargetID, in.SourceID); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) verifyAuthor(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r, "id")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if !h.requireProjectOwnerSession(w, r, id) {
+		return
+	}
+	aid, err := httpx.PathID(r, "aid")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	var in struct {
+		Verified *bool `json:"verified"`
+	}
+	if err := decode(r, &in); err != nil {
+		h.fail(w, err)
+		return
+	}
+	if in.Verified == nil {
+		h.fail(w, domain.ErrInvalid)
+		return
+	}
+	if err := h.App.Store.SetAuthorVerified(r.Context(), id, aid, *in.Verified); err != nil {
 		h.fail(w, err)
 		return
 	}

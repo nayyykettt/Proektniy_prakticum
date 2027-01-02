@@ -336,7 +336,11 @@ func (a *App) loadBoard(ctx context.Context, p domain.Project, s *flowState, now
 		}
 		f.Counts[r.Tab]++
 	}
-	f.index = reviewIndex{modules: map[string]map[string]map[int]time.Time{}}
+	var snapshots []*domain.Pull
+	for _, r := range f.Rows {
+		snapshots = append(snapshots, r.pr)
+	}
+	f.index = buildReviewIndex(snapshots)
 	for _, x := range s.Cycles {
 		add(x.Login, x.Login)
 		w := f.People[x.Login]
@@ -363,11 +367,9 @@ func (a *App) loadBoard(ctx context.Context, p domain.Project, s *flowState, now
 			}
 		}
 		if x.done() {
-			if r := f.byID[x.IID]; r != nil && r.pr.FilesOK && eligible(r.pr, x.Login) {
-				for _, dir := range r.Size.Modules {
-					f.index.record(dir, x.Login, x.IID, x.Finished)
-				}
-			}
+			// Completion cycles track workload, not code understanding.
+			// Provider decisions, not a mutable notification or local status,
+			// feed the separate expertise index above.
 			if x.Finished.After(now.AddDate(0, 0, -30)) {
 				if x.Verified && x.Finished.After(x.Due) {
 					w.Violations++

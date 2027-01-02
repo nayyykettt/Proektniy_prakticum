@@ -57,7 +57,16 @@ func readPullRows[T any](ctx context.Context, s *Store, id int64, query string) 
 }
 
 func (s *Store) SavePulls(ctx context.Context, id int64, pulls []*domain.Pull, meta domain.PullCache) error {
+	return s.savePulls(ctx, id, pulls, meta, nil)
+}
+func (s *Store) SaveSyncedPulls(ctx context.Context, id int64, pulls []*domain.Pull, meta domain.PullCache, mrs []domain.MergeRequest) error {
+	return s.savePulls(ctx, id, pulls, meta, mrs)
+}
+func (s *Store) savePulls(ctx context.Context, id int64, pulls []*domain.Pull, meta domain.PullCache, mrs []domain.MergeRequest) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := saveMergeRequests(ctx, tx, id, mrs); err != nil {
+			return err
+		}
 		stmt, err := tx.PrepareContext(ctx, "INSERT INTO pull_cache VALUES(?,?,?,?) ON CONFLICT(project_id,iid) DO UPDATE SET snapshot=excluded.snapshot,created=excluded.created")
 		if err != nil {
 			return err

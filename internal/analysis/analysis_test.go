@@ -51,7 +51,7 @@ func TestTrends(t *testing.T) {
 	cases := map[string]Verdict{
 		"commits":               Changed,  // нейтральная метрика
 		"mr_lead_time_median_h": Improved, // меньше — лучше
-		"test_ratio":            Worsened,
+		"test_ratio":            Changed,
 		"bus_factor":            Stable,
 		"rework_rate":           NoData,
 	}

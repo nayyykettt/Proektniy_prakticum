@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	cookieName = "tp_session"
-	sessionTTL = 12 * time.Hour
+	cookieName  = "tp_session"
+	sessionTTL  = 12 * time.Hour
+	rememberTTL = 30 * 24 * time.Hour
 
 	// Ограничения учётных данных.
 	MinLoginLen    = 3
@@ -81,12 +82,8 @@ func (a *Auth) identify(r *http.Request) identity {
 	if err != nil {
 		return identity{}
 	}
-	subject, ok := a.Box.ParseSession(c.Value)
+	uid, _, ok := a.userSessionDetails(c.Value)
 	if !ok {
-		return identity{}
-	}
-	uid, err := strconv.ParseInt(subject, 10, 64)
-	if err != nil || uid <= 0 {
 		return identity{}
 	}
 	// A valid signature alone is not authorization: only an issued, active
@@ -208,16 +205,21 @@ func (a *Auth) Register(w http.ResponseWriter, r *http.Request, login, password,
 	}
 	u, err := a.Users.CreateUser(r.Context(), login, hash)
 	if err == nil {
-		err = a.startSession(w, r, u)
+		err = a.startSession(w, r, u, false)
 	}
 	return u, err
 }
 
 // LoginOAuth открывает сессию после проверки идентификатора у провайдера.
 func (a *Auth) LoginOAuth(w http.ResponseWriter, r *http.Request, provider, subject string) error {
+	return a.LoginOAuthRemember(w, r, provider, subject, false)
+}
+
+// LoginOAuthRemember uses only the preference bound to the verified OAuth flow.
+func (a *Auth) LoginOAuthRemember(w http.ResponseWriter, r *http.Request, provider, subject string, remember bool) error {
 	u, err := a.Users.OAuthUser(r.Context(), provider, subject)
 	if err == nil {
-		err = a.startSession(w, r, u)
+		err = a.startSession(w, r, u, remember)
 	}
 	return err
 }
@@ -225,6 +227,11 @@ func (a *Auth) LoginOAuth(w http.ResponseWriter, r *http.Request, provider, subj
 // Login проверяет логин и пароль и выставляет cookie сессии.
 // Ограничивает перебор: не более 10 попыток за 15 минут с одного IP.
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password string) (domain.User, error) {
+	return a.LoginRemember(w, r, login, password, false)
+}
+
+// LoginRemember issues a persistent cookie only after explicit opt-in.
+func (a *Auth) LoginRemember(w http.ResponseWriter, r *http.Request, login, password string, remember bool) (domain.User, error) {
 	ip := clientIP(r, a.TrustLocalProxy)
 	if !a.allow(ip) {
 		return domain.User{}, ErrTooManyAttempts
@@ -240,14 +247,50 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, login, password str
 	if !secure.CheckPassword(password, hash) {
 		return domain.User{}, ErrBadCredentials
 	}
-	return u, a.startSession(w, r, u)
+	return u, a.startSession(w, r, u, remember)
 }
 
 // SessionHash stores only a one-way hash of the opaque signed cookie.
 func SessionHash(raw string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) }
 
-func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, u domain.User) error {
-	session := a.Box.NewSession(strconv.FormatInt(u.ID, 10), sessionTTL)
+// userSessionDetails verifies the cookie and interprets only user-session claims.
+// Numeric subjects are used by ordinary sessions (including pre-existing ones).
+// Remembered sessions bind their actual issue time, not a value inferred from
+// their remaining lifetime, so a long-lived cookie can never become fresh again.
+func (a *Auth) userSessionDetails(raw string) (uid, issued int64, ok bool) {
+	subject, exp, ok := a.Box.SessionDetails(raw)
+	if !ok {
+		return 0, 0, false
+	}
+	id := subject
+	issued = exp - int64(sessionTTL/time.Second)
+	if rest, remembered := strings.CutPrefix(subject, "remember-v1:"); remembered {
+		var iat string
+		id, iat, ok = strings.Cut(rest, ":")
+		if !ok {
+			return 0, 0, false
+		}
+		var err error
+		issued, err = strconv.ParseInt(iat, 10, 64)
+		if err != nil || strconv.FormatInt(issued, 10) != iat || issued <= 0 || issued > exp {
+			return 0, 0, false
+		}
+	}
+	uid, err := strconv.ParseInt(id, 10, 64)
+	return uid, issued, err == nil && uid > 0 && strconv.FormatInt(uid, 10) == id
+}
+
+func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, u domain.User, remember bool) error {
+	ttl := sessionTTL
+	subject := strconv.FormatInt(u.ID, 10)
+	maxAge := 0 // Go omits Max-Age for browser-session cookies.
+	var expires time.Time
+	if remember {
+		ttl = rememberTTL
+		subject = fmt.Sprintf("remember-v1:%d:%d", u.ID, time.Now().Unix())
+		maxAge = int(ttl / time.Second)
+	}
+	session := a.Box.NewSession(subject, ttl)
 	_, exp, ok := a.Box.SessionDetails(session)
 	if !ok {
 		return errors.New("ошибка создания сессии")
@@ -255,10 +298,13 @@ func (a *Auth) startSession(w http.ResponseWriter, r *http.Request, u domain.Use
 	if err := a.Users.CreateSession(r.Context(), u.ID, SessionHash(session), exp); err != nil {
 		return err
 	}
-	a.setMarker(w, session, int(sessionTTL.Seconds()))
+	if remember {
+		expires = time.Unix(exp, 0).UTC()
+	}
+	a.setMarker(w, session, maxAge, expires)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: session, Path: "/",
-		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds()),
+		HttpOnly: true, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode, MaxAge: maxAge, Expires: expires,
 	})
 	return nil
 }
@@ -281,7 +327,7 @@ func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) error {
 // ClearSessionCookies is used after account deletion; its sessions were
 // already revoked atomically by the database foreign-key cascade.
 func (a *Auth) ClearSessionCookies(w http.ResponseWriter) {
-	a.setMarker(w, "", -1)
+	a.setMarker(w, "", -1, time.Time{})
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
 		Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
 }
@@ -354,8 +400,8 @@ func marker(session string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte("offline:"+session)))
 }
 
-func (a *Auth) setMarker(w http.ResponseWriter, session string, ttl int) {
-	http.SetCookie(w, &http.Cookie{Name: "tp_view", Value: marker(session), Path: "/", MaxAge: ttl, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
+func (a *Auth) setMarker(w http.ResponseWriter, session string, maxAge int, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{Name: "tp_view", Value: marker(session), Path: "/", MaxAge: maxAge, Expires: expires, Secure: a.SecureCookie, SameSite: http.SameSiteStrictMode})
 }
 
 func (a *Auth) OfflineSession(r *http.Request) (string, int64) {
@@ -364,5 +410,6 @@ func (a *Auth) OfflineSession(r *http.Request) (string, int64) {
 	if !ok {
 		return "", 0
 	}
-	return marker(s), exp
+	// Persistent online access does not extend an offline snapshot beyond 12 hours.
+	return marker(s), min(exp, time.Now().Add(sessionTTL).Unix())
 }

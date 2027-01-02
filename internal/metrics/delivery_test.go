@@ -66,7 +66,7 @@ func TestReviewWindows(t *testing.T) {
 			{ReadyAt: at(0, 1), ReviewerID: 2, ReviewedAt: &now},
 		},
 		Changes: []domain.ReleasedChange{{ReleasedAt: at(1, 0), IncidentAt: &now, IncidentKind: "rollback"}},
-	}, MergeRequests: []domain.MergeRequest{{IID: 42, AuthorID: 1, CreatedAt: at(0, 0), MergedAt: &now, Reviews: []domain.Review{{AuthorID: 1, At: at(0, 1)}, {AuthorID: 2, At: at(2, 1)}}}}}
+	}, MergeRequests: []domain.MergeRequest{{IID: 42, AuthorID: 1, CreatedAt: at(0, 0), MergedAt: &now, ReviewsComplete: true, HeadRevision: "v1", Reviews: []domain.Review{{AuthorID: 1, At: at(0, 1)}, {AuthorID: 2, At: at(2, 1)}}}}}
 	s := Compute(WithoutBots(ds), domain.Period{From: at(0, 0), To: at(3, 0)}, nil, DefaultOptions())
 	if s.Delivery.ReviewsMature != 2 || s.Delivery.ReviewsWithinDay != 1 || s.Delivery.PendingIncidents != 1 || s.Summary.Regression14Share != nil || s.Summary.FirstReviewMedianH != nil || len(s.UnreviewedExamples) != 1 {
 		t.Fatalf("%+v", s)

@@ -64,7 +64,8 @@ func TestEndToEnd(t *testing.T) {
 	merged := now.Add(-24 * time.Hour)
 	fake.mrs = []domain.MergeRequest{{IID: 1, Title: "parser", AuthorLogin: "ivan", AuthorName: "Иван", State: "merged",
 		CreatedAt: now.Add(-72 * time.Hour), MergedAt: &merged, Additions: 20,
-		Reviews: []domain.Review{{AuthorLogin: "anna", AuthorName: "Анна", At: now.Add(-60 * time.Hour), Comments: 1}}}}
+		ReviewsComplete: true, HeadRevision: "parser-revision",
+		Reviews: []domain.Review{{EventKey: "approval-1", Kind: "approved", Revision: "parser-revision", ProviderActorID: 123, AuthorLogin: "anna", AuthorName: "Анна", At: now.Add(-60 * time.Hour)}}}}
 	fake.issues = []domain.Issue{{IID: 5, Title: "Ускорить parser", Labels: []string{"backend"}, State: "opened", CreatedAt: now.Add(-time.Hour)}}
 	a.NewProvider = func(domain.Project, string) (provider.Provider, error) { return fake, nil }
 	a.Cfg.AutoAssign = true
@@ -85,10 +86,35 @@ func TestEndToEnd(t *testing.T) {
 	if res.NewCommits != 2 || res.MergeRequests != 1 || res.Status != domain.SyncOK {
 		t.Fatalf("sync: %+v", res)
 	}
-	if fake.assigned[5] != "ivan" || res.Assigned != 1 {
-		t.Errorf("задача про parser должна автоматически уйти Ивану: %v", fake.assigned)
+	if res.Assigned != 0 {
+		t.Fatalf("неподтверждённая связь Git и логина: %+v", res)
+	}
+	// Explicit owner identity linking replaces the old inference by name.
+	authors, err := a.Store.ListAuthors(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, login := range []string{"ivan", "anna"} {
+		var source, target int64
+		for _, au := range authors {
+			if au.Email == login+"@corp.ru" {
+				source = au.ID
+			}
+			if au.Login == login {
+				target = au.ID
+			}
+		}
+		if source == 0 || target == 0 || source == target {
+			t.Fatalf("ожидались отдельные записи: %+v", authors)
+		}
+		if err := a.Store.MergeAuthors(ctx, p.ID, target, source); err != nil {
+			t.Fatal(err)
+		}
 	}
 	res, _ = a.Sync(ctx, p.ID)
+	if fake.assigned[5] != "ivan" || res.Assigned != 1 {
+		t.Errorf("задача parser должна уйти подтверждённому Ивану: %v", fake.assigned)
+	}
 	if res.NewCommits != 0 {
 		t.Fatalf("повторная синхронизация должна быть инкрементальной: %+v", res)
 	}

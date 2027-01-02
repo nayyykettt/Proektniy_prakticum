@@ -38,6 +38,7 @@ type App struct {
 // New создаёт прикладной слой.
 func New(cfg *config.Config, store *storage.Store, box *secure.Box, pol zerocracy.Policy, log *slog.Logger) *App {
 	a := &App{Cfg: cfg, Store: store, Box: box, Policy: pol, Log: log, running: map[int64]bool{}}
+	store.ConfigureScorePolicy(pol)
 	a.NewGitHub = func(repo, token string) provider.GitHubReviews {
 		gh := provider.NewGitHub(repo, token)
 		if gh == nil {

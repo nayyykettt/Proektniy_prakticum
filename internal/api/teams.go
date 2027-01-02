@@ -30,6 +30,9 @@ func (h *Handler) saveTeam(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	if !h.requireProjectOwnerSession(w, r, id) {
+		return
+	}
 	var t domain.Team
 	if err := decode(r, &t); err != nil {
 		h.fail(w, err)
@@ -47,6 +50,9 @@ func (h *Handler) deleteTeam(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r, "id")
 	if err != nil {
 		h.fail(w, err)
+		return
+	}
+	if !h.requireProjectOwnerSession(w, r, id) {
 		return
 	}
 	tid, err := httpx.PathID(r, "tid")

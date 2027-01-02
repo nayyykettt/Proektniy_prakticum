@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -23,6 +24,9 @@ const (
 	KindCommit     = "commit_linked"
 	KindOverdue    = "overdue"
 	KindBoardTask  = "board_task_closed"
+	KindAccepted   = "accepted_result"
+	KindLegacy     = "legacy_award"
+	KindCorrection = "result_correction"
 )
 
 // KindTitles — подписи событий для UI и отчётов.
@@ -31,155 +35,223 @@ var KindTitles = map[string]string{
 	KindMRNoReview: "MR без ревью", KindReview: "Ревью", KindIssue: "Закрытые задачи",
 	KindCommit: "Коммиты со ссылкой на задачу", KindOverdue: "Просроченные задачи",
 	KindBoardTask: "Закрытые задания на доске",
+	KindAccepted:  "Принятые результаты", KindLegacy: "Исторические начисления", KindCorrection: "Поправки",
 }
 
 // Event — запись журнала: кто, когда, за что и сколько баллов.
 type Event struct {
-	AuthorID int64     `json:"author_id"`
-	At       time.Time `json:"at"`
-	Kind     string    `json:"kind"`
-	Points   int       `json:"points"`
-	Ref      string    `json:"ref"`
-	Reason   string    `json:"reason"`
+	AuthorID      int64     `json:"author_id"`
+	At            time.Time `json:"at"`
+	Kind          string    `json:"kind"`
+	Points        int       `json:"points"`
+	Ref           string    `json:"ref"`
+	Reason        string    `json:"reason"`
+	EventKey      string    `json:"event_key,omitempty"`
+	ResultKey     string    `json:"result_key,omitempty"`
+	Role          string    `json:"role,omitempty"`
+	AuthorName    string    `json:"author_name,omitempty"`
+	Evidence      string    `json:"evidence,omitempty"`
+	PolicyVersion int64     `json:"policy_version,omitempty"`
+	Budget        int       `json:"budget,omitempty"`
+	AcceptedBy    int64     `json:"accepted_by,omitempty"`
+	CorrectionOf  string    `json:"correction_of,omitempty"`
+	Legacy        bool      `json:"legacy,omitempty"`
+}
+
+// BoardCardID is the validated numeric ID for a canonical internal link.
+func (e Event) BoardCardID() int64 {
+	key := e.EventKey
+	if e.CorrectionOf != "" {
+		key = e.CorrectionOf
+	}
+	if !strings.HasPrefix(key, "card:") {
+		return 0
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(key, "card:"), 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
 }
 
 // Score — итог разработчика.
 type Score struct {
-	AuthorID  int64          `json:"author_id"`
-	Name      string         `json:"name"`
-	Points    int            `json:"points"`
-	Breakdown map[string]int `json:"breakdown"`
-	Share     float64        `json:"share"` // доля в положительных баллах команды, %
+	AuthorID       int64          `json:"author_id"`
+	Name           string         `json:"name"`
+	Points         int            `json:"points"`
+	AcceptedPoints int            `json:"accepted_points"`
+	LegacyPoints   int            `json:"legacy_points"`
+	Breakdown      map[string]int `json:"breakdown"`
+	Share          float64        `json:"share"` // доля в положительных баллах команды, %
 }
 
-// Contribution — результат оценки вклада за период.
+// PendingActivity is visible evidence, not a personal score or acceptance.
+type PendingActivity struct {
+	AuthorID int64  `json:"author_id"`
+	Ref      string `json:"ref"`
+	Title    string `json:"title"`
+}
+
+// OverdueState is a point-in-time status; it is intentionally non-additive.
+type OverdueState struct {
+	AuthorID int64  `json:"author_id"`
+	Ref      string `json:"ref"`
+	Days     int    `json:"days"`
+}
+
+// Contribution uses accepted-result events; old archives have an empty Mode.
 type Contribution struct {
-	Scores []Score `json:"scores"`
-	Events []Event `json:"events"`
-	Total  int     `json:"total"`
-	Policy Policy  `json:"policy"`
+	Scores        []Score           `json:"scores"`
+	Events        []Event           `json:"events"`
+	Total         int               `json:"total"`
+	Policy        Policy            `json:"policy"`
+	Mode          string            `json:"mode,omitempty"`
+	AcceptedTotal int               `json:"accepted_total"`
+	LegacyTotal   int               `json:"legacy_total"`
+	Provisional   []PendingActivity `json:"provisional,omitempty"`
+	Overdue       []OverdueState    `json:"overdue,omitempty"`
 }
 
-// Evaluate начисляет баллы за период по политике. Результат полностью
-// воспроизводим: одни и те же данные всегда дают одни и те же баллы.
+// Evaluate credits each accepted canonical work item once. Activity is not
+// currency: raw commits, MR size/count, comments and external issue closure
+// cannot mint personal points. The ledger contains the captured weights.
 func Evaluate(ds *domain.Dataset, p domain.Period, f metrics.Filter, pol Policy) Contribution {
-	var events []Event
-	in := func(id int64) bool { return id != 0 && (f == nil || f[id]) }
-	emit := func(aid int64, at time.Time, kind string, pts int, ref, reason string) {
-		if pts != 0 {
-			events = append(events, Event{aid, at, kind, pts, ref, reason})
+	res := Contribution{Policy: pol, Mode: "verified_results"}
+	in := func(id int64) bool { return (f == nil || f[id]) }
+	seen := map[string]bool{}
+	roots := map[string]bool{}
+	claimedPR := map[int]bool{}
+	for _, e := range ds.ScoreResultEvents {
+		if !e.At.Before(p.To) || seen[e.EventKey] {
+			continue
 		}
-	}
-
-	for _, mr := range ds.MergeRequests {
-		ref := fmt.Sprintf("!%d", mr.IID)
-		if mr.MergedAt != nil && p.Contains(*mr.MergedAt) && in(mr.AuthorID) {
-			at := *mr.MergedAt
-			emit(mr.AuthorID, at, KindMRMerged, pol.MRMerged, ref, "MR влит: "+mr.Title)
-			if mr.Additions >= 0 {
-				size := mr.Additions + mr.Deletions
-				switch {
-				case size <= pol.MRSmallLines:
-					emit(mr.AuthorID, at, KindMRSmall, pol.MRSmallBonus, ref, fmt.Sprintf("компактный MR (%d строк)", size))
-				case size > pol.MRLargeLines:
-					emit(mr.AuthorID, at, KindMRLarge, pol.MRLargePenalty, ref, fmt.Sprintf("огромный MR (%d строк)", size))
-				}
-			}
-			if len(mr.Reviews) == 0 {
-				emit(mr.AuthorID, at, KindMRNoReview, pol.MRNoReviewPenalty, ref, "влит без ревью")
+		seen[e.EventKey] = true
+		if e.CorrectionOf == "" {
+			roots[e.ResultKey] = true
+			for _, id := range e.PRIDs {
+				claimedPR[id] = true
 			}
 		}
-		for _, r := range mr.Reviews {
-			if p.Contains(r.At) && in(r.AuthorID) {
-				pts := pol.Review + min(r.Comments, pol.ReviewCommentCap)*pol.ReviewComment
-				emit(r.AuthorID, r.At, KindReview, pts, ref, fmt.Sprintf("ревью (%d комм.)", r.Comments))
-			}
+		attributed := e.AttributedAt
+		if attributed.IsZero() {
+			attributed = e.At
+		}
+		if !p.Contains(e.At) || !in(e.AuthorID) || !ds.MemberAt(e.AuthorID, attributed) {
+			continue
+		}
+		kind := KindAccepted
+		if e.Legacy {
+			kind = KindLegacy
+		}
+		if e.CorrectionOf != "" {
+			kind = KindCorrection
+		}
+		res.Events = append(res.Events, Event{AuthorID: e.AuthorID, At: e.At, Kind: kind, Points: e.Points, Ref: e.ResultKey, Reason: e.Title,
+			EventKey: e.EventKey, ResultKey: e.ResultKey, AuthorName: e.AuthorName, Role: e.Role, Evidence: e.Evidence, PolicyVersion: e.PolicyVersion,
+			Budget: e.Budget, AcceptedBy: e.AcceptedBy, CorrectionOf: e.CorrectionOf, Legacy: e.Legacy})
+		if e.Legacy {
+			res.LegacyTotal += e.Points
+		} else {
+			res.AcceptedTotal += e.Points
 		}
 	}
-
-	for _, is := range ds.Issues {
-		ref := fmt.Sprintf("#%d", is.IID)
-		if is.ClosedAt != nil && p.Contains(*is.ClosedAt) && in(is.AssigneeID) {
-			pts, why := issuePoints(is, pol)
-			emit(is.AssigneeID, *is.ClosedAt, KindIssue, pts, ref, "задача закрыта: "+is.Title+why)
-		}
-		openAtEnd := is.ClosedAt == nil || !is.ClosedAt.Before(p.To)
-		age := p.To.Sub(is.CreatedAt)
-		if openAtEnd && in(is.AssigneeID) && is.CreatedAt.Before(p.To) && age > time.Duration(pol.OverdueDays)*24*time.Hour {
-			emit(is.AssigneeID, p.To.Add(-time.Second), KindOverdue, pol.OverduePenalty, ref,
-				fmt.Sprintf("задача открыта %d дн. (SLA %d)", int(age.Hours()/24), pol.OverdueDays))
-		}
-	}
+	// Compatibility for pre-ledger fixture/import data. Normal persisted
+	// board awards are already represented in the ledger (including migration).
 	for _, award := range ds.BoardAwards {
-		if _, ok := ds.Authors[award.AuthorID]; ok && in(award.AuthorID) && p.Contains(award.ClosedAt) {
-			emit(award.AuthorID, award.ClosedAt, KindBoardTask, award.Points, fmt.Sprintf("Доска #%d", award.CardID), "Закрыто задание: "+award.Title)
+		if ds.ScoreLedgerLoaded {
+			break
 		}
-	}
-
-	perDay := map[string]int{}
-	for _, c := range ds.Commits {
-		if c.IsMerge || !p.Contains(c.AuthoredAt) || !in(c.AuthorID) || !metrics.HasIssueRef(c.Message) {
+		key := fmt.Sprintf("card:%d", award.CardID)
+		if seen[key] || !p.Contains(award.ClosedAt) || !in(award.AuthorID) || award.AuthorID == 0 {
 			continue
 		}
-		key := fmt.Sprintf("%d|%s", c.AuthorID, c.LocalTime().Format("2006-01-02"))
-		if perDay[key] >= pol.CommitLinkedPerDay {
-			continue
-		}
-		perDay[key]++
-		subject := strings.SplitN(c.Message, "\n", 2)[0]
-		emit(c.AuthorID, c.AuthoredAt, KindCommit, pol.CommitLinked, c.SHA[:min(8, len(c.SHA))], subject)
+		seen[key] = true
+		res.Events = append(res.Events, Event{AuthorID: award.AuthorID, At: award.ClosedAt, Kind: KindLegacy, Points: award.Points,
+			Ref: fmt.Sprintf("Доска #%d", award.CardID), Reason: award.Title, AuthorName: ds.Authors[award.AuthorID].Name, Legacy: true})
+		res.LegacyTotal += award.Points
 	}
-
-	sort.Slice(events, func(i, j int) bool {
-		if !events[i].At.Equal(events[j].At) {
-			return events[i].At.After(events[j].At)
+	for _, mr := range ds.MergeRequests {
+		if mr.MergedAt != nil && p.Contains(*mr.MergedAt) && in(mr.AuthorID) && ds.MemberAt(mr.AuthorID, *mr.MergedAt) && !claimedPR[mr.IID] {
+			res.Provisional = append(res.Provisional, PendingActivity{mr.AuthorID, fmt.Sprintf("!%d", mr.IID), mr.Title})
 		}
-		return events[i].Ref < events[j].Ref
+	}
+	for _, is := range ds.Issues {
+		key := fmt.Sprintf("issue:%d", is.IID)
+		if is.ClosedAt != nil && p.Contains(*is.ClosedAt) && in(is.AssigneeID) && ds.MemberAt(is.AssigneeID, *is.ClosedAt) && !roots[key] {
+			res.Provisional = append(res.Provisional, PendingActivity{is.AssigneeID, key, is.Title})
+		}
+		age := p.To.Sub(is.CreatedAt)
+		if is.AssigneeID != 0 && in(is.AssigneeID) && ds.MemberAt(is.AssigneeID, p.To.Add(-time.Second)) &&
+			(is.ClosedAt == nil || !is.ClosedAt.Before(p.To)) && is.CreatedAt.Before(p.To) && age > time.Duration(pol.OverdueDays)*24*time.Hour {
+			res.Overdue = append(res.Overdue, OverdueState{is.AssigneeID, key, int(age.Hours() / 24)})
+		}
+	}
+	sort.Slice(res.Events, func(i, j int) bool {
+		a, b := res.Events[i], res.Events[j]
+		if !a.At.Equal(b.At) {
+			return a.At.After(b.At)
+		}
+		if a.Ref != b.Ref {
+			return a.Ref < b.Ref
+		}
+		return a.EventKey < b.EventKey
 	})
-
 	byAuthor := map[int64]*Score{}
 	positive := 0
-	res := Contribution{Policy: pol, Events: events}
-	for _, e := range events {
+	for _, e := range res.Events {
+		res.Total += e.Points
+		if e.AuthorID == 0 {
+			continue
+		}
 		s := byAuthor[e.AuthorID]
 		if s == nil {
-			s = &Score{AuthorID: e.AuthorID, Name: ds.Authors[e.AuthorID].Name, Breakdown: map[string]int{}}
+			name := e.AuthorName
+			if name == "" {
+				name = ds.Authors[e.AuthorID].Name
+			}
+			s = &Score{AuthorID: e.AuthorID, Name: name, Breakdown: map[string]int{}}
 			byAuthor[e.AuthorID] = s
 		}
 		s.Points += e.Points
+		if e.Legacy {
+			s.LegacyPoints += e.Points
+		} else {
+			s.AcceptedPoints += e.Points
+		}
 		s.Breakdown[e.Kind] += e.Points
-		res.Total += e.Points
 	}
 	for _, s := range byAuthor {
-		positive += max(s.Points, 0)
+		positive += max(s.AcceptedPoints, 0)
 	}
 	for _, s := range byAuthor {
 		if positive > 0 {
-			s.Share = math.Round(float64(max(s.Points, 0))/float64(positive)*1000) / 10
+			s.Share = math.Round(float64(max(s.AcceptedPoints, 0))/float64(positive)*1000) / 10
 		}
 		res.Scores = append(res.Scores, *s)
 	}
 	sort.Slice(res.Scores, func(i, j int) bool {
-		if res.Scores[i].Points != res.Scores[j].Points {
-			return res.Scores[i].Points > res.Scores[j].Points
+		a, b := res.Scores[i], res.Scores[j]
+		if a.AcceptedPoints != b.AcceptedPoints {
+			return a.AcceptedPoints > b.AcceptedPoints
 		}
-		if res.Scores[i].Name == res.Scores[j].Name {
-			return res.Scores[i].AuthorID < res.Scores[j].AuthorID
+		if a.Name == b.Name {
+			return a.AuthorID < b.AuthorID
 		}
-		return res.Scores[i].Name < res.Scores[j].Name
+		return a.Name < b.Name
 	})
 	return res
 }
 
-// issuePoints — баллы за задачу: максимум по оценочным меткам, иначе базовые.
-func issuePoints(is domain.Issue, pol Policy) (int, string) {
-	best, label := 0, ""
+// IssuePoints suggests a planned budget. A known zero-valued label really
+// means zero, rather than silently falling back to the default weight.
+func IssuePoints(is domain.Issue, pol Policy) (int, string) {
+	best, label, found := 0, "", false
 	for _, l := range is.Labels {
-		if v, ok := pol.LabelPoints[strings.ToLower(l)]; ok && v > best {
-			best, label = v, l
+		if v, ok := pol.LabelPoints[strings.ToLower(l)]; ok && (!found || v > best) {
+			best, label, found = v, l, true
 		}
 	}
-	if best == 0 {
+	if !found {
 		return pol.IssueClosed, ""
 	}
 	return best, " [" + label + "]"

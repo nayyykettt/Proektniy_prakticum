@@ -30,22 +30,14 @@ type Candidate struct {
 }
 
 func authorKey(a domain.Author, meta domain.PullCache) string {
-	if a.Email == "" && a.Login != "" {
+	if a.Verified && a.Login != "" {
 		return strings.ToLower(a.Login)
 	}
 	email := strings.ToLower(a.Email)
 	if k := meta.Accounts[email]; k != "" {
 		return k
 	}
-	if meta.GitHub && strings.HasSuffix(email, "@users.noreply.github.com") {
-		login := strings.TrimSuffix(email, "@users.noreply.github.com")
-		if _, tail, ok := strings.Cut(login, "+"); ok {
-			login = tail
-		}
-		if login != "" {
-			return login
-		}
-	}
+
 	return fmt.Sprintf("git:%d", a.ID)
 }
 
@@ -82,6 +74,7 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 	files := map[string][]touch{}
 	dirs := map[string][]touch{}
 	stack := map[string]map[string]int{}
+	episodes := map[string]bool{}
 	advance := func(at time.Time) {
 		for len(todo) > 0 && !todo[0].CreatedAt.After(at) {
 			todo[0].Stack = map[string]map[string]int{}
@@ -110,8 +103,12 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 			if f.PreviousPath != "" {
 				files[f.Path] = moved[f.Path]
 			}
-			if f.Kind == "add" {
+			if f.Kind == "add" || f.Kind == "added" {
 				delete(files, f.Path)
+			}
+			if f.Kind == "delete" || f.Kind == "deleted" || f.Kind == "removed" {
+				delete(files, f.Path)
+				continue
 			}
 			if key == "" || f.Excluded {
 				if f.Kind == "delete" {
@@ -122,12 +119,18 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 			if ignored(domain.PullFile{FileChange: f}) {
 				continue
 			}
+			weight := metrics.KnowledgeEvidence(f, c.Message)
+			episode := key + "\x00" + f.Path + "\x00" + c.AuthoredAt.UTC().Format(time.DateOnly)
+			if weight <= 0 || episodes[episode] {
+				continue
+			}
+			episodes[episode] = true
 			if stack[key] == nil {
 				stack[key] = map[string]int{}
 			}
 			stack[key][""]++
 			stack[key][language(f.Path)]++
-			t := touch{c.SHA, key, c.AuthoredAt.UTC(), f.Additions + f.Deletions}
+			t := touch{c.SHA, key, c.AuthoredAt.UTC(), weight}
 			files[f.Path] = append(files[f.Path], t)
 			d := path.Dir(f.Path)
 			dirs[d] = append(dirs[d], t)
@@ -142,7 +145,7 @@ func (a *App) indexPulls(ctx context.Context, id int64, pulls []*domain.Pull, me
 	return err
 }
 
-const reviewIndexVersion = 2
+const reviewIndexVersion = 3
 
 func collectExperience(p *domain.Pull, files, dirs map[string][]touch, filter *gitparse.Classifier) {
 	p.IndexVersion = reviewIndexVersion
@@ -247,49 +250,110 @@ func eligible(p *domain.Pull, key string) bool {
 	})
 }
 
-// Индексируем одно ревью каждого участника на MR и каталог.
-// При оценке учитываются только события, строго предшествующие PR.
+// A review decision without file scope is only weak evidence of familiarity
+// with the affected directories. Revoked decisions cease counting only after
+// their withdrawal (historical recommendations must not see future events).
+type reviewEvidence struct {
+	start, end time.Time
+	strong     bool
+}
 type reviewIndex struct {
 	first   time.Time
-	modules map[string]map[string]map[int]time.Time
+	modules map[string]map[string]map[int][]*reviewEvidence
 }
 
 func buildReviewIndex(pulls []*domain.Pull) reviewIndex {
-	idx := reviewIndex{modules: map[string]map[string]map[int]time.Time{}}
+	idx := reviewIndex{modules: map[string]map[string]map[int][]*reviewEvidence{}}
 	for _, p := range pulls {
-		if !p.FilesOK || !p.EventsOK {
+		if !p.FilesOK || !p.EventsOK || p.ProviderBot {
 			continue
 		}
-		for _, e := range p.Events {
-			if !isReview(e.Kind) || !eligible(p, e.Actor) || e.At.Before(p.CreatedAt) || metrics.IsBot(domain.Author{Login: e.Actor}) {
+		events := slices.Clone(p.Events)
+		slices.SortStableFunc(events, func(a, b domain.ReviewEvent) int { return a.At.Compare(b.At) })
+		byID := map[int64][]*reviewEvidence{}
+		byActor := map[string][]*reviewEvidence{}
+		seen := map[string]bool{}
+		for _, e := range events {
+			if e.At.Before(p.CreatedAt) || e.At.IsZero() || (p.MergedAt != nil && !e.At.Before(*p.MergedAt)) {
 				continue
 			}
+			if e.Kind == "dismissed" {
+				entries := byID[e.ReviewID]
+				if strings.HasPrefix(e.EventKey, "t1:") {
+					entries = byActor[e.Actor]
+				}
+				for _, x := range entries {
+					if x.end.IsZero() {
+						x.end = e.At
+					}
+				}
+				continue
+			}
+			if (e.Kind != "approved" && e.Kind != "changes") || (e.EventKey == "" && e.ReviewID <= 0) ||
+				!eligible(p, e.Actor) || (p.ProviderAuthorID != 0 && e.ActorID == p.ProviderAuthorID) || metrics.IsBot(domain.Author{Login: e.Actor}) {
+				continue
+			}
+			key := e.EventKey
+			if key == "" {
+				key = fmt.Sprintf("review:%d", e.ReviewID)
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			if idx.first.IsZero() || e.At.Before(idx.first) {
 				idx.first = e.At
 			}
+			modules := map[string]bool{}
 			for _, f := range p.Changes {
-				if f.Excluded {
+				if ignored(f) {
 					continue
 				}
 				d := path.Dir(f.Path)
-				idx.record(d, e.Actor, p.IID, e.At)
+				scoped := e.Path != "" && e.Path == f.Path
+				modules[d] = modules[d] || scoped
+			}
+			for d, strong := range modules {
+				x := &reviewEvidence{start: e.At, strong: strong}
+				if idx.modules[d] == nil {
+					idx.modules[d] = map[string]map[int][]*reviewEvidence{}
+				}
+				if idx.modules[d][e.Actor] == nil {
+					idx.modules[d][e.Actor] = map[int][]*reviewEvidence{}
+				}
+				idx.modules[d][e.Actor][p.IID] = append(idx.modules[d][e.Actor][p.IID], x)
+				byID[e.ReviewID] = append(byID[e.ReviewID], x)
+				byActor[e.Actor] = append(byActor[e.Actor], x)
 			}
 		}
 	}
 	return idx
 }
 
-func (idx reviewIndex) record(dir, login string, iid int, at time.Time) {
-	if idx.modules[dir] == nil {
-		idx.modules[dir] = map[string]map[int]time.Time{}
+func (idx reviewIndex) experience(dirs []string, key string, exclude int, when time.Time) (count, strong int, weighted float64) {
+	seen := map[int]bool{}
+	for _, d := range dirs {
+		for iid, entries := range idx.modules[d][key] {
+			if iid == exclude {
+				continue
+			}
+			for _, x := range entries {
+				if !x.start.Before(when) || (!x.end.IsZero() && !when.Before(x.end)) {
+					continue
+				}
+				seen[iid] = seen[iid] || x.strong
+			}
+		}
 	}
-	people := idx.modules[dir]
-	if people[login] == nil {
-		people[login] = map[int]time.Time{}
+	for _, scoped := range seen {
+		if scoped {
+			strong++
+			weighted += 1
+		} else {
+			weighted += .25
+		}
 	}
-	if t := people[login][iid]; t.IsZero() || at.Before(t) {
-		people[login][iid] = at
-	}
+	return len(seen), strong, weighted
 }
 
 func rankPull(p *domain.Pull, idx reviewIndex, people map[string]*Reviewer, cfg domain.ReviewConfig) ([]Candidate, bool) {
@@ -316,16 +380,9 @@ func rankPull(p *domain.Pull, idx reviewIndex, people map[string]*Reviewer, cfg 
 		confidence := float64(h.Files) + .25*float64(h.Modules)
 		confidence /= float64(h.Files + h.Modules)
 		depth := .25*math.Log1p(float64(h.Commits)) + .5*math.Log1p(float64(h.Days)) + .25*math.Log1p(float64(h.Lines)/30)
-		seen := map[int]bool{}
-		for d := range dirs {
-			for iid, t := range idx.modules[d][k] {
-				if iid != p.IID && t.Before(p.CreatedAt) {
-					seen[iid] = true
-				}
-			}
-		}
-		c := Candidate{Key: k, Reviews: len(seen)}
-		c.Parts = [5]float64{float64(h.Files) / float64(len(paths)), confidence * (1 - math.Exp(-depth/2)), confidence * math.Exp2(-p.CreatedAt.Sub(h.Last).Hours()/24/float64(cfg.HalfLife)), 1 - math.Exp(-float64(c.Reviews)/3), 1 / (1 + float64(r.Waiting))}
+		count, _, weight := idx.experience(slices.Collect(maps.Keys(dirs)), k, p.IID, p.CreatedAt)
+		c := Candidate{Key: k, Reviews: count}
+		c.Parts = [5]float64{float64(h.Files) / float64(len(paths)), confidence * (1 - math.Exp(-depth/2)), confidence * math.Exp2(-p.CreatedAt.Sub(h.Last).Hours()/24/float64(cfg.HalfLife)), 1 - math.Exp(-weight/3), 1 / (1 + float64(r.Waiting))}
 		var total float64
 		for i, w := range cfg.Weights {
 			if i == 3 && !available {

@@ -84,13 +84,16 @@ async function launch(profile,cold) {
       await wait("location.href.startsWith(" + JSON.stringify(url) + ") && document.readyState==='complete' && (" + ready + ")", route);
     };
     const viewport = (width,height) => send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
-    const login = async (user,password) => {
+    const login = async (user,password,remember=false) => {
       await goto("/login","!!document.querySelector('[name=login]')");
+      if (remember) await click('[name=remember]');
       await value(`document.querySelector('[name=login]').value='${user}';document.querySelector('[name=password]').value='${password}';document.querySelector('form').requestSubmit()`);
       await wait("location.pathname==='/' && !!document.querySelector('#tp-panel')","login");
     };
     if (!cold) {
-      await login("offline-owner","owner-password");
+      // Cold restart requires explicit persistent sign-in. Other fixture
+      // users continue to exercise normal browser-session authentication.
+      await login("offline-owner","owner-password",true);
       await click("#tp-panel summary");
       await wait("!!document.querySelector('#tp-choices input:checked')","catalog");
       assert.equal(await value("window.teamPulseReady"),true);

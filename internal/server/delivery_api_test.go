@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +18,12 @@ import (
 func TestDeliveryAPI(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	project, err := e.app.CreateProject(ctx, 0, app.ProjectInput{Name: "delivery-api", RepoURL: e.repo})
+	owner := e.signup(t, "delivery-api-owner", "secure-password")
+	u, _, err := e.app.Store.UserByLogin(ctx, "delivery-api-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := e.app.CreateProject(ctx, u.ID, app.ProjectInput{Name: "delivery-api", RepoURL: e.repo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,8 +34,14 @@ func TestDeliveryAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	board := domain.NewBoard()
-	board.Columns[0].Cards = []domain.BoardCard{{ID: 4, Title: "Задача", Points: 8}}
+	board.Columns[0].Cards = []domain.BoardCard{{ID: 4, Title: "Задача", Points: 8, AssigneeID: authors[0].AuthorID}}
 	board.NextID = 5
+	if err := e.app.Store.SetAuthorVerified(ctx, id, authors[0].AuthorID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := board.ApprovePlan(4, u.ID, []domain.Author{{ID: authors[0].AuthorID, Verified: true}}, now, ""); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.app.Store.SaveBoard(ctx, id, board, nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -42,10 +55,29 @@ func TestDeliveryAPI(t *testing.T) {
 	}
 	stamp := func(hours int) string { return now.Add(time.Duration(hours) * time.Hour).Format(time.RFC3339) }
 	aid, bid := authors[0].AuthorID, authors[1].AuthorID
-	accept := fmt.Sprintf(`{"card_id":4,"author_id":%d,"accepted_at":%q}`, aid, stamp(0))
-	put("accept", accept, 204)
-	put("accept", accept, 204)
-	put("accept", fmt.Sprintf(`{"card_id":4,"author_id":%d,"accepted_at":%q}`, bid, stamp(0)), 409)
+	accept := fmt.Sprintf(`{"card_id":4,"author_id":%d,"confirmed":true,"evidence_kind":"artifact","evidence_ref":"doc:delivery","evidence_note":"Приняты критерии"}`, aid)
+	put("accept", accept, 400) // service credentials cannot attest
+	acceptAsOwner := func(payload string, want int) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPut, e.srv.URL+path+"/accept", strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", owner.csrf)
+		resp, err := owner.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("owner acceptance: %d %s", resp.StatusCode, reply)
+		}
+	}
+	acceptAsOwner(accept, 204)
+	acceptAsOwner(accept, 204)
+	acceptAsOwner(strings.Replace(accept, fmt.Sprintf(`"author_id":%d`, aid), fmt.Sprintf(`"author_id":%d`, bid), 1), 409)
 	work := fmt.Sprintf(`{"card_id":4,"author_id":%d,"started_at":%q,"ended_at":%q}`, aid, stamp(-4), stamp(-2))
 	put("work", work, 204)
 	put("verify", `{"card_id":4}`, 204)

@@ -103,7 +103,7 @@ func TestRankingOnExistingDirectory(t *testing.T) {
 		{FileChange: domain.FileChange{Path: "server/router.go", Kind: "modified", Additions: 42}},
 		{FileChange: domain.FileChange{Path: "server/example.pb.go", Additions: 1500}},
 	}}
-	meta := domain.PullCache{GitHub: true, Access: map[string]int64{"a": 23, "b": 24}}
+	meta := domain.PullCache{GitHub: true, Access: map[string]int64{"a": 23, "b": 24}, Accounts: map[string]string{"a@users.noreply.github.com": "a", "b@users.noreply.github.com": "b"}}
 	if err := a.indexPulls(ctx, p.ID, []*domain.Pull{pr}, meta); err != nil {
 		t.Fatal(err)
 	}

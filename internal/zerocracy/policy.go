@@ -55,8 +55,33 @@ func LoadPolicy(path string) (Policy, error) {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return p, fmt.Errorf("политика Zerocracy: некорректный JSON: %w", err)
 	}
-	if p.MRSmallLines < 0 || p.MRLargeLines <= 0 || p.OverdueDays <= 0 {
-		return p, fmt.Errorf("политика Zerocracy: пороги должны быть положительными")
+	if err := p.Validate(); err != nil {
+		return p, err
 	}
 	return p, nil
+}
+
+// Validate preserves historical rule fields but prevents invalid weights.
+// Only the issue budget suggestion and SLA duration are active under the
+// accepted-result policy; the remaining settings are retained for provenance.
+func (p Policy) Validate() error {
+	for _, n := range []int{p.MRMerged, p.MRSmallBonus, p.Review, p.ReviewComment, p.ReviewCommentCap, p.IssueClosed, p.CommitLinked, p.CommitLinkedPerDay} {
+		if n < 0 || n > 10000 {
+			return fmt.Errorf("политика Zerocracy: вес или лимит вне диапазона")
+		}
+	}
+	for _, n := range []int{p.MRLargePenalty, p.MRNoReviewPenalty, p.OverduePenalty} {
+		if n < -10000 || n > 0 {
+			return fmt.Errorf("политика Zerocracy: штраф вне диапазона")
+		}
+	}
+	for _, n := range p.LabelPoints {
+		if n < 0 || n > 10000 {
+			return fmt.Errorf("политика Zerocracy: вес метки вне диапазона")
+		}
+	}
+	if p.MRSmallLines < 0 || p.MRLargeLines <= 0 || p.MRSmallLines > p.MRLargeLines || p.MRLargeLines > 1000000 || p.OverdueDays <= 0 || p.OverdueDays > 10000 {
+		return fmt.Errorf("политика Zerocracy: некорректные пороги")
+	}
+	return nil
 }

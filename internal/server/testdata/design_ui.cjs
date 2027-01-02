@@ -26,7 +26,8 @@ async function run() {
     assert.equal(resp.status, 200);
     const { window } = new JSDOM(await resp.text(), { url: resp.url, runScripts: "outside-only" });
     const doc = window.document;
-    window.matchMedia = () => ({matches:false});
+    // jsdom does not implement MediaQueryList. Emulate the desktop API.
+    window.matchMedia = () => ({matches:false, addEventListener(){}, removeEventListener(){}, addListener(){}, removeListener(){}});
     for (const script of doc.querySelectorAll('script[src*="design.js"], script[src*="auth.js"], script[src*="auth-switch.js"]')) {
       assert.equal(new URL(script.src).origin,base);
       window.eval(await (await fetch(script.src)).text());
@@ -149,9 +150,12 @@ async function run() {
     }
   }
   const metricLabels = doc => [...doc.querySelectorAll(".dashboard-metrics .metricbox")].map(n=>n.firstChild.textContent.trim());
-  assert.deepEqual(metricLabels(overview), ["Индекс качества","Коммиты","Коммиты с тестами","Разработчики"]);
+  assert.deepEqual(metricLabels(overview), ["Наблюдаемые практики","Коммиты","Коммиты с изменениями тестовых файлов","Авторы с активностью"]);
   const analytics = await page("/projects/1?view=analytics");
-  assert.deepEqual(metricLabels(analytics), ["Индекс качества","Коммиты с тестами","Rework rate","Bus factor"]);
+  assert.deepEqual(metricLabels(analytics), ["Наблюдаемые практики","Коммиты с изменениями тестовых файлов","Rework rate","Bus factor"]);
+  assert.ok(analytics.querySelector("#evidence-coverage"));
+  assert.match(analytics.querySelector("#evidence-coverage").textContent, /результаты CI не подключены/);
+  assert.match(analytics.querySelector("#quality-score").textContent, /Недостаточно данных/);
   for(const doc of [overview,analytics]){
     assert.deepEqual([...doc.querySelectorAll(".dashboard-delivery-summary dt")].map(n=>n.textContent.trim()),
       ["Среднее время до слияния","Выпусков за период","Открытых PR на конец периода"]);

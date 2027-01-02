@@ -22,26 +22,44 @@ func openAtEnd(end, created time.Time, state string, closed, merged *time.Time) 
 
 func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options, s *Snapshot, get func(int64) *authorAcc) {
 	var lead, firstReview, mrSizes []float64
-	var large int
+	var large, coverageUnknown int
+	end := p.To.Add(-time.Nanosecond)
 	var totalHours float64
 	sm := &s.Summary
 	for _, mr := range ds.MergeRequests {
-		if f.has(mr.AuthorID) && openAtEnd(p.To, mr.CreatedAt, mr.State, mr.ClosedAt, mr.MergedAt) {
+		if ds.MemberAt(mr.AuthorID, end) && f.has(mr.AuthorID) && openAtEnd(p.To, mr.CreatedAt, mr.State, mr.ClosedAt, mr.MergedAt) {
 			sm.OpenPR++
 		}
-		if p.Contains(mr.CreatedAt) && f.has(mr.AuthorID) {
+		decisions := mr.ReviewDecisions(p.To)
+		if p.Contains(mr.CreatedAt) && f.has(mr.AuthorID) && ds.MemberAt(mr.AuthorID, mr.CreatedAt) {
 			sm.MROpened++
-			if fr := firstReviewAt(mr); fr != nil {
-				firstReview = append(firstReview, hours(fr.Sub(mr.CreatedAt)))
+			for _, r := range decisions {
+				if r.Kind == "approved" || r.Kind == "changes" {
+					firstReview = append(firstReview, hours(r.At.Sub(mr.CreatedAt)))
+					break
+				}
 			}
 		}
-		for _, r := range mr.Reviews {
-			if p.Contains(r.At) && f.has(r.AuthorID) {
+		type reviewKey struct {
+			author   int64
+			revision string
+		}
+		seen := map[reviewKey]bool{}
+		for _, r := range decisions {
+			if r.Kind == "dismissed" {
+				continue
+			}
+			k := reviewKey{r.AuthorID, r.Revision}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			if p.Contains(r.At) && f.has(r.AuthorID) && ds.MemberAt(r.AuthorID, r.At) {
 				sm.ReviewsGiven++
 				get(r.AuthorID).reviews++
 			}
 		}
-		if mr.MergedAt == nil || !p.Contains(*mr.MergedAt) || !f.has(mr.AuthorID) {
+		if mr.MergedAt == nil || !p.Contains(*mr.MergedAt) || !f.has(mr.AuthorID) || !ds.MemberAt(mr.AuthorID, *mr.MergedAt) {
 			continue
 		}
 		sm.MRMerged++
@@ -50,10 +68,15 @@ func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options,
 		lead = append(lead, lt)
 		a := get(mr.AuthorID)
 		a.leadTimes = append(a.leadTimes, lt)
-		if len(mr.Reviews) > 0 {
-			s.ReviewedMR++
-		} else if mr.IID > 0 && len(s.UnreviewedExamples) < 3 {
-			s.UnreviewedExamples = append(s.UnreviewedExamples, mr.IID)
+		known, reviewed, _ := mr.ReviewStatus(p.To)
+		if !known {
+			coverageUnknown++
+		} else {
+			if reviewed {
+				s.ReviewedMR++
+			} else if mr.IID > 0 && len(s.UnreviewedExamples) < 3 {
+				s.UnreviewedExamples = append(s.UnreviewedExamples, mr.IID)
+			}
 		}
 		if mr.Additions >= 0 {
 			size := mr.Additions + mr.Deletions
@@ -71,20 +94,23 @@ func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options,
 	sm.FirstReviewMedianH = median(firstReview)
 	sm.MedianMRSize = median(mrSizes)
 	sm.LargeMRShare = ratio(large, len(mrSizes))
-	sm.ReviewCoverage = ratio(s.ReviewedMR, sm.MRMerged)
+	s.ReviewUnknownMR = coverageUnknown
+	if coverageUnknown == 0 {
+		sm.ReviewCoverage = ratio(s.ReviewedMR, sm.MRMerged)
+	}
 
 	var cycle []float64
 	for _, is := range ds.Issues {
 		if !f.has(is.AssigneeID) {
 			continue
 		}
-		if openAtEnd(p.To, is.CreatedAt, is.State, is.ClosedAt, nil) {
+		if ds.MemberAt(is.AssigneeID, end) && openAtEnd(p.To, is.CreatedAt, is.State, is.ClosedAt, nil) {
 			sm.OpenIssues++
 		}
-		if p.Contains(is.CreatedAt) {
+		if p.Contains(is.CreatedAt) && ds.MemberAt(is.AssigneeID, is.CreatedAt) {
 			sm.IssuesOpened++
 		}
-		if is.ClosedAt == nil || !p.Contains(*is.ClosedAt) {
+		if is.ClosedAt == nil || !p.Contains(*is.ClosedAt) || !ds.MemberAt(is.AssigneeID, *is.ClosedAt) {
 			continue
 		}
 		sm.IssuesClosed++
@@ -94,15 +120,4 @@ func computeProvider(ds *domain.Dataset, p domain.Period, f Filter, opt Options,
 		}
 	}
 	sm.IssueCycleMedianH = median(cycle)
-}
-
-func firstReviewAt(mr domain.MergeRequest) *time.Time {
-	if mr.FirstReviewAt != nil {
-		return mr.FirstReviewAt
-	}
-	if len(mr.Reviews) > 0 {
-		t := mr.Reviews[0].At
-		return &t
-	}
-	return nil
 }

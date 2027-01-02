@@ -477,6 +477,10 @@ html:has(> body > main.bare > .auth) { scrollbar-gutter: stable; }
 .auth-switch a[aria-current] { cursor: grab; }
 .auth-switch a[aria-current]:active { cursor: grabbing; }
 .auth-form { display: flex; flex-direction: column; gap: 24px; }
+.auth-login-actions { display: grid; gap: 4px; min-width: 0; }
+.auth-remember { justify-self: start; min-height: 44px; max-width: 100%; cursor: pointer; }
+.auth-remember input { cursor: pointer; }
+.auth-remember input:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 3px; }
 .auth-head { display: flex; flex-direction: column; gap: 12px; }
 .auth-head .display-l { font-size: min(56px, 11.5cqi); }
 .auth-head .lead { font-size: 18px; line-height: 1.5; min-height: 2lh; }

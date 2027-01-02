@@ -39,7 +39,7 @@ func weekly(ds *domain.Dataset, p domain.Period, f Filter) []WeekPoint {
 		authors[i][c.AuthorID] = true
 	}
 	for _, mr := range ds.MergeRequests {
-		if mr.MergedAt == nil || !f.has(mr.AuthorID) {
+		if mr.MergedAt == nil || !f.has(mr.AuthorID) || !ds.MemberAt(mr.AuthorID, *mr.MergedAt) {
 			continue
 		}
 		if i := at(*mr.MergedAt); i >= 0 {
@@ -48,7 +48,7 @@ func weekly(ds *domain.Dataset, p domain.Period, f Filter) []WeekPoint {
 		}
 	}
 	for _, is := range ds.Issues {
-		if is.ClosedAt == nil || !f.has(is.AssigneeID) {
+		if is.ClosedAt == nil || !f.has(is.AssigneeID) || !ds.MemberAt(is.AssigneeID, *is.ClosedAt) {
 			continue
 		}
 		if i := at(*is.ClosedAt); i >= 0 {

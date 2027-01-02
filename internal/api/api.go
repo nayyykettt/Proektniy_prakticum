@@ -57,6 +57,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("GET /api/projects/{id}/authors", h.listAuthors)
 	route("GET /api/projects/{id}/authors/{aid}", h.author)
 	route("POST /api/projects/{id}/authors/merge", h.mergeAuthors)
+	route("PUT /api/projects/{id}/authors/{aid}/verification", h.verifyAuthor)
 
 	route("GET /api/projects/{id}/teams", h.listTeams)
 	route("POST /api/projects/{id}/teams", h.saveTeam)

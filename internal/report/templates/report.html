@@ -204,14 +204,27 @@
   {{if .Groups}}
 <p>Размечено {{.Labeled}} из {{.Total}} изменений за период, из них по Git — {{.FromGit}}. Конфликтов — {{.Conflicts}}. Сравнивайте изменения одинакового риска. Разница между группами сама по себе не доказывает влияние ИИ.</p>
   <div class="table-wrap"><table class="t">
-    <thead><tr><th>Режим и инструмент · риск · период</th><th>Выпуски</th><th>Ревью</th><th>Тесты</th><th>Безопасность</th><th>Все проверки</th><th>Ревью, мин</th><th>Правки, мин</th><th>Сбои за 14 дней (95%)</th><th>Сбои в открытых окнах</th></tr></thead>
+    <thead><tr><th>Режим и инструмент · риск · период</th><th>Выпуски</th><th>Ревью</th><th>Тесты</th><th>Безопасность</th><th>Все отметки</th><th>Ревью, мин</th><th>Правки, мин</th><th>Сбои за 14 дней (95%)</th><th>Сбои в открытых окнах</th></tr></thead>
     <tbody>{{range .Groups}}<tr><td>{{.Label}}</td><td>{{.Total}}</td><td>{{.Reviewed}}</td><td>{{.Tests}}</td><td>{{.Security}}</td><td>{{.Verified}}</td><td>{{.ReviewMinutes}}</td><td>{{.FixMinutes}}</td><td>{{.Incidents}} ({{.Incidents.Interval}})</td><td>{{.Pending}}</td></tr>{{end}}</tbody>
   </table></div>
-  <p class="note">В столбцах тестов и безопасности указано число успешных, неуспешных, пропущенных и неизвестных проверок в этом порядке. Все проверки включают ответ другого человека до выпуска, успешные тесты и проверку безопасности. Время указано в человеко-минутах до выпуска, медиана и число наблюдений.</p>
+  <p class="note">В столбцах тестов и безопасности указано число успешных, неуспешных, пропущенных и неизвестных проверок в этом порядке. Все отметки означают наличие записи об ответе другого человека до выпуска и успешных результатов тестов и проверки безопасности в журнале. Это не независимая проверка CI. Время указано в человеко-минутах до выпуска, медиана и число наблюдений.</p>
 {{else}}<p class="note">Нет записей о выпусках за оба периода. Для сравнения укажите режим разработки и результаты проверок в журнале поставки.</p>{{end}}
   {{with .Alerts}}<div><h3>Требуют проверки · {{len .}}</h3>
     <ul>{{range .}}<li>{{.Ref}} — {{.Reason}}</li>{{end}}</ul>
   </div>{{end}}
+  </section>
+  {{end}}
+  {{if .Snapshot.Integrity.Version}}
+  <section class="panel" aria-labelledby="data-evidence">
+    <div class="section-head"><h2 id="data-evidence">Покрытие сведениями и проверка активности</h2></div>
+    <p class="muted">Зрелых выпусков: {{.Snapshot.Delivery.MatureChanges}}, влитых MR: {{$summary.MRMerged}}. Для индекса наблюдаемых практик требуется не менее 10 каждого и полная история формальных ревью. Это не доказательство качества кода. Формальное ревью подтверждено у {{.Snapshot.ReviewedMR}} из {{$summary.MRMerged}} MR, неполные сведения у {{.Snapshot.ReviewUnknownMR}}.</p>
+    <p>Тестовые файлы затронуты в {{.Snapshot.CommitsWithTests}} из {{.Snapshot.EligibleCommits}} коммитов с учитываемыми файлами.</p>
+    {{with .Snapshot.TestEvidence}}<p>Журнал поставки: из {{.Released}} выпусков тесты отмечены как успешные у {{.Passed}}, неуспешные у {{.Failed}}, пропущены у {{.Skipped}}, неизвестны у {{.Unknown}}. Это сведения журнала, а не независимые результаты CI.</p>{{end}}
+    {{with .Snapshot.Integrity}}<p>Проверено {{.Commits}} коммитов; {{.UnverifiedCommits}} от {{.UnverifiedAuthors}} неподтверждённых идентичностей.</p>
+    {{if .Signals}}<div class="table-wrap"><table><thead><tr><th scope="col">Наблюдение</th><th scope="col">Объём</th><th scope="col">Контекст</th></tr></thead><tbody>
+      {{range .Signals}}<tr><td>{{.Name}}</td><td>{{.Count}} {{.Unit}}</td><td>{{.Description}}</td></tr>{{end}}
+    </tbody></table></div>{{else}}<p>Ни одного из проверяемых признаков не обнаружено.</p>{{end}}{{end}}
+    <p class="muted">Сигналы не доказывают нарушение и не изменяют баллы автоматически.</p>
   </section>
   {{end}}
   <section class="panel overview" aria-labelledby="overview">
@@ -219,15 +232,15 @@
     {{if eq .Project.SyncStatus "partial"}}<p>Синхронизация неполная. Часть истории или данных Т1 Код может отсутствовать.</p>{{end}}
     <dl class="stats">
       <div class="stat stat--quality">
-        <dt>Индекс качества</dt>
-        {{with .Quality}}<dd>{{.Points}} <span class="stat-unit">из {{.Maximum}} · {{len .Factors}} из 5 факторов</span></dd>
-        {{else}}<dd><span class="stat-note">Нет сохранённой оценки</span></dd>{{end}}
+        <dt>{{if .Snapshot.Integrity.Version}}Наблюдаемые практики и выпуски{{else}}Архивный индекс качества{{end}}</dt>
+        {{with .Quality}}<dd>{{.Points}} <span class="stat-unit">из {{.Maximum}} · {{len .Factors}} факторов{{if not $.Snapshot.Integrity.Version}} (архивная методика){{end}}</span></dd>
+        {{else}}<dd><span class="stat-note">Недостаточно наблюдений / нет сохранённой оценки</span></dd>{{end}}
       </div>
       <div class="stat"><dt>Коммиты</dt><dd>{{$summary.Commits}}</dd></div>
       <div class="stat"><dt>Активные авторы</dt><dd>{{$summary.ActiveAuthors}}</dd></div>
       <div class="stat">
         {{if .Snapshot.HasProviderData}}<dt>Влитые MR</dt><dd>{{$summary.MRMerged}}</dd>
-        {{else}}<dt>Коммиты с тестами</dt><dd>{{pct $summary.TestRatio}}</dd>{{end}}
+        {{else}}<dt>Коммиты с изменениями тестов</dt><dd>{{pct $summary.TestRatio}}</dd>{{end}}
       </div>
     </dl>
   </section>
@@ -320,12 +333,12 @@
   </section>
   {{end}}
   <section class="panel" aria-labelledby="authors">
-    <div class="section-head"><h2 id="authors">Вклад разработчиков</h2></div>
+    <div class="section-head"><h2 id="authors">Активность разработчиков (не оценка принятых результатов)</h2></div>
     {{with .Snapshot.Authors}}
-    <div class="table-wrap" role="region" aria-label="Вклад разработчиков" tabindex="0">
+    <div class="table-wrap" role="region" aria-label="Активность разработчиков (не оценка принятых результатов)" tabindex="0">
       <table class="wide-table">
         <thead><tr><th scope="col">Разработчик</th><th scope="col" class="n">Коммиты</th><th scope="col" class="n">Акт. дни</th><th scope="col" class="n">Медиана коммита</th>
-          <th scope="col" class="n">С тестами</th><th scope="col" class="n">MR</th><th scope="col" class="n">Lead time</th><th scope="col" class="n">Ревью</th><th scope="col" class="n">Задачи</th></tr></thead>
+          <th scope="col" class="n">Затронуты тесты</th><th scope="col" class="n">MR</th><th scope="col" class="n">Lead time</th><th scope="col" class="n">Ревью</th><th scope="col" class="n">Задачи</th></tr></thead>
         <tbody>{{range .}}
           <tr><th scope="row">{{.Name}}</th><td class="n">{{.Commits}}</td><td class="n">{{.ActiveDays}}</td><td class="n">{{num .MedianCommitSize}}</td>
             <td class="n">{{pct .TestRatio}}</td><td class="n">{{.MRMerged}}</td><td class="n">{{hours .MRLeadTimeMedianH}}</td>
@@ -336,6 +349,13 @@
     {{else}}<p class="empty">За период нет индивидуальной статистики.</p>{{end}}
   </section>
 
+  {{if .Contribution.Mode}}
+  <section class="panel" aria-labelledby="score-method">
+    <div class="section-head"><h2 id="score-method">Принятые результаты</h2></div>
+    <p>Принятые баллы: {{.Contribution.AcceptedTotal}}. Исторические начисления: {{.Contribution.LegacyTotal}} (отдельно, не подтверждены новой методикой). Приёмка означает подтверждение владельца. Не начисляются баллы за количество коммитов, PR или комментариев.</p>
+    <p>Неподтверждённые результаты: {{len .Contribution.Provisional}}. Просрочка на конец периода: {{len .Contribution.Overdue}}; не влияет на баллы и не складывается между периодами.</p>
+  </section>
+  {{else}}<p>Архивная оценка по действовавшей тогда методике Zerocracy; не сравнивать с баллами за принятые результаты.</p>{{end}}
   {{with .Contribution.Scores}}
   <section class="panel" aria-labelledby="zerocracy">
     <div class="section-head"><h2 id="zerocracy">Баллы Zerocracy</h2></div>
@@ -343,7 +363,7 @@
       <table>
         <thead><tr><th scope="col">Разработчик</th><th scope="col" class="n">Баллы</th><th scope="col" class="n">Доля</th><th scope="col">Из чего сложились</th></tr></thead>
         <tbody>{{range .}}
-          <tr><th scope="row">{{.Name}}</th><td class="n metric-value">{{.Points}}</td><td class="n">{{.Share}}%</td>
+          <tr><th scope="row">{{.Name}}</th><td class="n metric-value">{{if $.Contribution.Mode}}{{.AcceptedPoints}}{{if .LegacyPoints}} (истор.: {{.LegacyPoints}}){{end}}{{else}}{{.Points}}{{end}}</td><td class="n">{{.Share}}%</td>
             <td>{{range $k, $v := .Breakdown}}{{kind $k}}: {{signed $v}}; {{end}}</td></tr>
         {{end}}</tbody>
       </table>
@@ -351,6 +371,11 @@
   </section>
   {{end}}
 
+  {{if .Contribution.Mode}}{{with .Contribution.Events}}
+  <section class="panel" aria-labelledby="score-ledger"><h2 id="score-ledger">Журнал принятых результатов и поправок</h2>
+  <div class="table-wrap"><table><thead><tr><th>Дата</th><th>Участник</th><th>Результат</th><th>Источник / версия</th><th>Баллы</th></tr></thead>
+  <tbody>{{range .}}<tr><td>{{datetime .At}}</td><td>{{.AuthorName}} {{.Role}}</td><td>{{.Reason}}<br>{{.Evidence}}</td><td>{{.Ref}} · {{kind .Kind}}{{if .Legacy}} · историческое{{end}}{{with .PolicyVersion}} · №{{.}}{{end}}{{with .CorrectionOf}} · поправка к {{.}}{{end}}</td><td>{{signed .Points}}</td></tr>{{end}}</tbody></table></div></section>
+  {{end}}{{end}}
   {{with .Snapshot.Hotspots}}
   <section class="panel" aria-labelledby="hotspots">
     <div class="section-head"><h2 id="hotspots">Горячие точки кода</h2></div>
@@ -363,18 +388,23 @@
   </section>
   {{end}}
 
-  {{with .Snapshot.Ownership}}
+  {{if or .Snapshot.Ownership .Snapshot.Knowledge.Tracked}}
   <section class="panel" aria-labelledby="ownership">
     <div class="section-head">
-      <h2 id="ownership">Владение кодом</h2>
-      <p class="muted">Bus factor — {{$.Snapshot.Summary.BusFactor}}. Столько разработчиков владеют более чем половиной активных файлов.</p>
+      <h2 id="ownership">{{if $.Snapshot.Knowledge.Version}}Вероятное распределение знаний{{else}}Владение кодом (архив){{end}}</h2>
+      <p class="muted">{{if $.Snapshot.Knowledge.Version}}Оценка bus factor: {{if $.Snapshot.Summary.BusFactor}}{{$.Snapshot.Summary.BusFactor}}{{else}}недостаточно данных{{end}}. Однозначный основной кандидат по истории у {{$.Snapshot.Knowledge.Clear}} из {{$.Snapshot.Knowledge.Tracked}} файлов, несколько кандидатов у {{$.Snapshot.Knowledge.Multiple}}, неопределённость у {{$.Snapshot.Knowledge.Uncertain}}. Это не доказанные знания.{{else}}Архивный bus factor: {{$.Snapshot.Summary.BusFactor}}.{{end}}</p>
     </div>
-    <div class="table-wrap" role="region" aria-label="Владение кодом" tabindex="0">
+    {{if .Snapshot.Ownership}}<div class="table-wrap" role="region" aria-label="Вероятные основные участники" tabindex="0">
       <table>
         <thead><tr><th scope="col">Разработчик</th><th scope="col" class="n">Файлов</th><th scope="col" class="n">Доля</th></tr></thead>
-        <tbody>{{range .}}<tr><th scope="row">{{.Name}}</th><td class="n">{{.Files}}</td><td class="n">{{.Share}}%</td></tr>{{end}}</tbody>
+        <tbody>{{range .Snapshot.Ownership}}<tr><th scope="row">{{.Name}}</th><td class="n">{{.Files}}</td><td class="n">{{.Share}}%</td></tr>{{end}}</tbody>
       </table>
-    </div>
+    </div>{{end}}
+    {{with .Snapshot.Knowledge.Candidates}}
+    <h3>Возможные участники по истории</h3>
+    <p class="muted">Кандидаты могут пересекаться по одним и тем же файлам.</p>
+    <ul>{{range .}}<li>{{.Name}}: {{.Files}} файлов</li>{{end}}</ul>
+    {{end}}
   </section>
   {{end}}
 
@@ -393,7 +423,7 @@
   {{end}}
 
   <footer class="footer"><p><b>Методика.</b> Из расчёта исключены merge-коммиты, vendor-, lock- и сгенерированные файлы.
-    Для длительностей используются медианы. {{with .Quality}}Индекс качества учитывает только доступные показатели. Сравнивайте одинаковые наборы.
+    Для длительностей используются медианы. {{with .Quality}}Индекс отражает только указанные наблюдения; сравнивайте одинаковые наборы факторов.
     {{range .Factors}}{{.Title}} — {{.Value}}% (вес {{.Weight}}). {{end}}{{end}}
     Число строк приводится как контекст.
     Формулы метрик описаны в документации TeamPulse.</p></footer>

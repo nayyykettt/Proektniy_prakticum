@@ -49,10 +49,9 @@ func (a *Auth) ConfirmAccountDeletion(r *http.Request, password string) error {
 		return ErrBadCredentials
 	}
 	if hash == "" {
-		subject, expires, ok := a.Box.SessionDetails(id.session)
-		now := time.Now().Unix()
-		age := now - (expires - int64(sessionTTL.Seconds()))
-		if !ok || subject != strconv.FormatInt(u.ID, 10) || age < 0 || age > 300 {
+		uid, issued, ok := a.userSessionDetails(id.session)
+		age := time.Now().Unix() - issued
+		if !ok || uid != u.ID || age < 0 || age > 300 {
 			return ErrRecentOAuthRequired
 		}
 		return nil

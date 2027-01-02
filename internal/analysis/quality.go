@@ -32,6 +32,7 @@ func (s *QualityScore) Comparable(other *QualityScore) bool {
 }
 
 // AssessQuality учитывает только показатели, для которых есть данные.
+// AssessQuality is the legacy archival formula; new reports use AssessSnapshotQuality.
 func AssessQuality(s metrics.Summary) *QualityScore {
 	var factors []QualityFactor
 	add := func(title string, weight int, raw *float64, invert bool) {
@@ -65,4 +66,21 @@ func QualityFromFactors(factors []QualityFactor) *QualityScore {
 		return nil
 	}
 	return &QualityScore{Points: int(math.Round(sum / float64(total))), Maximum: 100, Factors: factors}
+}
+
+// MinimumQualitySample is a display threshold, not proof of statistical significance.
+const MinimumQualitySample = 10
+
+// AssessSnapshotQuality reports observed release stability and review practice only.
+// No numerical rating is returned with either missing/small cohort.
+// It deliberately excludes commit count, size, message references and test-file touches.
+func AssessSnapshotQuality(s metrics.Snapshot) *QualityScore {
+	if s.Delivery.MatureChanges < MinimumQualitySample || s.Summary.MRMerged < MinimumQualitySample ||
+		s.Summary.Regression14Share == nil || s.Summary.ReviewCoverage == nil || s.ReviewUnknownMR > 0 {
+		return nil
+	}
+	return QualityFromFactors([]QualityFactor{
+		{"Выпуски без зарегистрированных регрессий и откатов за 14 дней", 40, 100 - min(100, max(0, *s.Summary.Regression14Share))},
+		{"Влитые MR с независимым ревью", 30, min(100, max(0, *s.Summary.ReviewCoverage))},
+	})
 }

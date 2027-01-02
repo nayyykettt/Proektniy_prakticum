@@ -10,6 +10,9 @@ body {
   padding-top: 8px;
 }
 .pwa-tools > #offline-controls { flex: 1 1 390px; min-width: 0; }
+@media screen and (min-width: 1800px) {
+  body > .pwa-tools.wrap { width: calc(100% - 64px); max-width: none; }
+}
 .pwa-tools .pwa-action {
   min-height: 40px;
   height: auto;

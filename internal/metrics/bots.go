@@ -11,6 +11,9 @@ var botMarkers = []string{"[bot]", "dependabot", "renovate", "github-actions", "
 // IsBot распознаёт автоматические учётные записи (обновление зависимостей, CI).
 // Их активность не является работой команды и искажает метрики.
 func IsBot(a domain.Author) bool {
+	if a.VerificationSource == "provider_bot" {
+		return true
+	}
 	s := strings.ToLower(a.Name + " " + a.Email + " " + a.Login)
 	for _, m := range botMarkers {
 		if strings.Contains(s, m) {
@@ -52,21 +55,19 @@ func WithoutBots(ds *domain.Dataset) *domain.Dataset {
 		}
 	}
 	for _, mr := range ds.MergeRequests {
-		if bots[mr.AuthorID] {
+		if bots[mr.AuthorID] || mr.ProviderBot {
 			continue
 		}
 		// Время из API могло относиться к боту или к автору после объединения.
 		mr.FirstReviewAt = nil
-		mr.Comments = 0
 		reviews := mr.Reviews[:0:0]
 		for _, r := range mr.Reviews {
-			if r.AuthorID != 0 && (mr.MergedAt == nil || !r.At.After(*mr.MergedAt)) &&
-				!bots[r.AuthorID] && r.AuthorID != mr.AuthorID && !r.At.Before(mr.CreatedAt) {
-				if mr.FirstReviewAt == nil || r.At.Before(*mr.FirstReviewAt) {
-					mr.FirstReviewAt = &r.At
-				}
-				mr.Comments += r.Comments
+			if r.AuthorID != 0 && !bots[r.AuthorID] && r.AuthorID != mr.AuthorID && !r.At.Before(mr.CreatedAt) {
 				reviews = append(reviews, r)
+				if r.EventKey != "" && (r.Kind == "approved" || r.Kind == "changes") && (mr.MergedAt == nil || r.At.Before(*mr.MergedAt)) && (mr.FirstReviewAt == nil || r.At.Before(*mr.FirstReviewAt)) {
+					at := r.At
+					mr.FirstReviewAt = &at
+				}
 			}
 		}
 		mr.Reviews = reviews

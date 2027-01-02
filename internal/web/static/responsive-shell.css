@@ -99,3 +99,190 @@
     justify-self: center;
   }
 }
+
+/* A second, grouped representation of the project links is mobile-only.
+ * The established desktop tab strip, tablet popup and print layout stay intact. */
+.project-menu > .project-menu-mobile { display: none; }
+
+@media screen and (max-width: 640px) {
+  /* Match the approved full-width menu rather than floating a small card
+   * over the page. Scroll the panel itself on short/cover displays. */
+  .topbar.topbar-project .topbar-in > .project-menu:has(> .project-menu-mobile) {
+    inset-inline: 0;
+    inset-block-start: var(--tp-header-height);
+    height: calc(100vh - var(--tp-header-height) - env(safe-area-inset-top, 0px));
+    height: calc(100dvh - var(--tp-header-height) - env(safe-area-inset-top, 0px));
+    max-height: none;
+    padding: 16px clamp(12px, 4.7vw, 22px) max(20px, env(safe-area-inset-bottom, 0px));
+    border: 0;
+    border-block-start: 1px solid var(--line-soft);
+    border-radius: 0;
+    box-shadow: none;
+    align-content: start;
+    align-items: start;
+    background: var(--bg);
+    overscroll-behavior: contain;
+    overflow-y: auto;
+  }
+  html:has(.topbar-project .topbar-in > .project-menu > .project-menu-mobile):has(.topbar-project .menu-toggle[aria-expanded=true]) {
+    overflow: hidden;
+  }
+
+  .topbar.topbar-project .project-menu:has(> .project-menu-mobile) > :is(.tabs, .user) {
+    display: none;
+  }
+
+  .project-menu > .project-menu-mobile {
+    --menu-tile: #f4f7f9;
+    --menu-border: #e8edf0;
+    --menu-accent: #00abff;
+    --menu-selected: var(--menu-accent);
+    --menu-caption: #576a76;
+    display: grid;
+    gap: 15px;
+    min-inline-size: 0;
+    text-align: start;
+  }
+  :root[data-theme=dark] .project-menu > .project-menu-mobile {
+    --menu-tile: var(--surface);
+    --menu-border: var(--line-soft);
+    --menu-caption: var(--muted);
+  }
+
+  .project-menu-mobile :is(.project-menu-kicker, .project-menu-heading) {
+    margin: 0;
+    color: var(--menu-caption);
+    font: 600 11px/1.3 var(--sans);
+    text-transform: uppercase;
+    letter-spacing: .07em;
+  }
+
+  .project-menu-section { display: grid; min-inline-size: 0; gap: 7px; }
+  .project-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .project-menu-mobile .project-menu-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 4px;
+    min-inline-size: 0;
+    min-block-size: 63px;
+    padding: 9px 11px;
+    border: 1px solid var(--menu-border);
+    border-radius: 12px;
+    background: var(--menu-tile);
+    color: var(--ink);
+    font: 500 13px/1.3 var(--sans);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .project-menu-mobile .project-menu-icon {
+    display: block;
+    flex: none;
+    inline-size: 20px;
+    block-size: 20px;
+    color: var(--menu-accent);
+  }
+
+  .project-menu-mobile .project-menu-tile[aria-current]:not([aria-current=false]) {
+    background: var(--menu-selected);
+    border-color: var(--menu-selected);
+    color: #fff;
+    font-weight: 600;
+  }
+  .project-menu-tile[aria-current]:not([aria-current=false]) .project-menu-icon { color: inherit; }
+  .project-menu-mobile .project-menu-tile:focus-visible,
+  .project-menu-mobile .project-menu-logout button:focus-visible {
+    outline: 2px solid var(--accent-deep);
+    outline-offset: 2px;
+  }
+
+  .project-menu-mobile .project-menu-logout {
+    margin: 0;
+    padding-block-start: 6px;
+    border-block-start: 1px solid var(--menu-border);
+  }
+  .project-menu-logout button {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--danger);
+    font: 500 14px/1.3 var(--sans);
+    cursor: pointer;
+  }
+  .project-menu-logout button .project-menu-icon { color: inherit; }
+
+  /* A named 44px button in both states keeps the entire toolbar stationary;
+   * the hamburger and close glyphs share the same centre and hit target. */
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) {
+    grid-template-columns: minmax(0, 1fr) 36px 44px;
+  }
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle {
+    position: relative;
+    justify-self: end;
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 4px solid var(--bg);
+    border-radius: 13px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 0;
+    line-height: 0;
+  }
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle[aria-expanded=true] {
+    background: var(--accent-soft);
+    color: var(--accent-deep);
+  }
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle::before,
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle[aria-expanded=true]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 16px;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle[aria-expanded=false]::before {
+    box-shadow: 0 -5px currentColor, 0 5px currentColor;
+  }
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle[aria-expanded=true]::before {
+    transform: rotate(45deg);
+  }
+  .topbar.topbar-project .topbar-in:has(> .project-menu > .project-menu-mobile) > .menu-toggle[aria-expanded=true]::after {
+    transform: rotate(-45deg);
+  }
+}
+
+@media screen and (max-width: 640px) and (prefers-contrast: more) {
+  .project-menu > .project-menu-mobile { --menu-accent: #006a9f; --menu-selected: #0076b9; --menu-border: var(--line); }
+  :root[data-theme=dark] .project-menu-mobile .project-menu-icon { color: var(--accent-deep); }
+  :root[data-theme=dark] .project-menu-tile[aria-current] .project-menu-icon,
+  :root[data-theme=dark] .project-menu-logout button .project-menu-icon { color: inherit; }
+}
+
+@media screen and (max-width: 640px) and (forced-colors: active) {
+  .project-menu-mobile .project-menu-tile[aria-current]:not([aria-current=false]) {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+    text-decoration: underline;
+  }
+  .project-menu-mobile .project-menu-tile:focus-visible {
+    outline: 2px dashed CanvasText;
+    outline-offset: 2px;
+  }
+}

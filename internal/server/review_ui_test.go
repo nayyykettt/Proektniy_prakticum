@@ -36,14 +36,19 @@ func TestReviewUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var commits []domain.Commit
+	// Simulate provider-confirmed email→account associations from GitHub's
+	// commit metadata, rather than treating a self-declared noreply header
+	// as proof of identity. This preserves read-only reviewer recommendations.
+	accounts := map[string]string{}
 	for _, login := range []string{"alex", "sasha", "ivan", "anna", "mark", "nina"} {
+		accounts[login+"@users.noreply.github.com"] = login
 		commits = append(commits, domain.Commit{SHA: login, AuthorName: login, AuthorEmail: login + "@users.noreply.github.com", AuthoredAt: now.Add(-48 * time.Hour)})
 		pr.History[login] = &domain.Experience{Files: 1, Last: now}
 	}
 	if err := e.app.Store.SaveCommits(t.Context(), public.ID, commits); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.app.Store.SavePulls(t.Context(), public.ID, []*domain.Pull{pr}, domain.PullCache{GitHub: true}); err != nil {
+	if err := e.app.Store.SavePulls(t.Context(), public.ID, []*domain.Pull{pr}, domain.PullCache{GitHub: true, Accounts: accounts}); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), "node", "testdata/review_ui.cjs", e.srv.URL)

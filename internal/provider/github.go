@@ -290,11 +290,15 @@ func (g *GitHub) details(ctx context.Context, p *domain.Pull) error {
 		var shas []string
 		err := ghPages(ctx, g, fmt.Sprintf("/issues/%d/timeline", p.IID), func(e ghEvent) bool {
 			kind, at, u := e.Event, e.Created_at, e.Actor
+			key := ""
+			if e.ID > 0 {
+				key = fmt.Sprintf("github:%s:%d", e.Event, e.ID)
+			}
 			previous := ""
 			switch kind {
 			case "reviewed":
 				at, u = e.Submitted_at, e.User
-				if u.Type == "Bot" || !human(u.Login, p.AuthorLogin) {
+				if u.Type == "Bot" || !human(u.Login, p.AuthorLogin) || (p.ProviderAuthorID != 0 && u.ID == p.ProviderAuthorID) {
 					return true
 				}
 				switch strings.ToUpper(e.State) {
@@ -352,7 +356,7 @@ func (g *GitHub) details(ctx context.Context, p *domain.Pull) error {
 				return true
 			}
 			if !at.IsZero() {
-				events = append(events, domain.ReviewEvent{Kind: kind, Submitted: e.Event == "reviewed", PreviousResult: previous, URL: e.HTML_URL, Commit: e.Commit_ID, ReviewID: e.ID, Actor: strings.ToLower(u.Login), Target: strings.ToLower(e.Requested_reviewer.Login), At: at.UTC()})
+				events = append(events, domain.ReviewEvent{Kind: kind, EventKey: key, ActorID: u.ID, Submitted: e.Event == "reviewed", PreviousResult: previous, URL: e.HTML_URL, Commit: e.Commit_ID, ReviewID: e.ID, Actor: strings.ToLower(u.Login), Target: strings.ToLower(e.Requested_reviewer.Login), At: at.UTC()})
 			}
 			return true
 		})
@@ -483,7 +487,7 @@ func githubSummary(m ghPR, p *domain.Pull, meta *domain.PullCache) *domain.Pull 
 	} else if m.State == "closed" {
 		state = "closed"
 	}
-	p.MergeRequest = domain.MergeRequest{IID: m.Number, Title: m.Title, State: state, AuthorLogin: strings.ToLower(m.User.Login), AuthorName: m.User.Login, CreatedAt: m.Created.UTC(), MergedAt: utc(m.Merged), ClosedAt: utc(m.Closed), Additions: -1, Deletions: -1}
+	p.MergeRequest = domain.MergeRequest{IID: m.Number, Title: m.Title, State: state, AuthorLogin: strings.ToLower(m.User.Login), AuthorName: m.User.Login, CreatedAt: m.Created.UTC(), MergedAt: utc(m.Merged), ClosedAt: utc(m.Closed), Additions: -1, Deletions: -1, ProviderBot: m.User.Type == "Bot", ProviderAuthorID: m.User.ID}
 	p.Fetched = time.Now().UTC()
 	p.HeadSHA = m.Head.SHA
 	p.Source, p.Target, p.URL, p.Draft, p.Updated, p.Body = m.Head.Ref, m.Base.Ref, m.HTML, m.Draft, m.Updated.UTC(), m.Body
@@ -562,4 +566,49 @@ func (g *GitHub) CheckReviewer(ctx context.Context, login string, id int64) erro
 		return errors.New("не подтверждены права на репозиторий")
 	}
 	return nil
+}
+
+// FetchGitHubIssues reads issue status for process analytics only.
+// It deliberately excludes pull requests returned by the issues endpoint and
+// makes no claim that closing an issue constitutes accepted work.
+func (g *GitHub) FetchGitHubIssues(ctx context.Context, since time.Time) ([]domain.Issue, error) {
+	endpoint := "/issues?state=all&sort=updated&direction=desc"
+	if !since.IsZero() {
+		endpoint += "&since=" + since.UTC().Format(time.RFC3339)
+	}
+	var out []domain.Issue
+	err := ghPages(ctx, g, endpoint, func(i struct {
+		Number       int
+		Title, State string
+		PullRequest  *struct{} `json:"pull_request"`
+		Labels       []struct{ Name string }
+		User         ghUser
+		Assignee     *ghUser
+		Assignees    []ghUser
+		CreatedAt    time.Time  `json:"created_at"`
+		ClosedAt     *time.Time `json:"closed_at"`
+	}) bool {
+		if i.PullRequest != nil {
+			return true
+		}
+		x := domain.Issue{IID: i.Number, Title: i.Title, State: i.State, AuthorLogin: i.User.Login, CreatedAt: i.CreatedAt.UTC(), ClosedAt: utc(i.ClosedAt)}
+		if x.State == "open" {
+			x.State = "opened"
+		}
+		for _, l := range i.Labels {
+			x.Labels = append(x.Labels, l.Name)
+		}
+		if i.Assignee != nil {
+			x.AssigneeLogin = i.Assignee.Login
+			x.AssigneeName = i.Assignee.Login
+			x.AssigneeBot = i.Assignee.Type == "Bot"
+		} else if len(i.Assignees) > 0 {
+			x.AssigneeLogin = i.Assignees[0].Login
+			x.AssigneeName = i.Assignees[0].Login
+			x.AssigneeBot = i.Assignees[0].Type == "Bot"
+		}
+		out = append(out, x)
+		return true
+	})
+	return out, err
 }

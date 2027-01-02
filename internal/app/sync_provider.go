@@ -15,6 +15,39 @@ func (a *App) syncProvider(ctx context.Context, p domain.Project, res *SyncResul
 		if provider.NewGitHub(p.RepoURL, "") != nil {
 			if err := a.syncGitHub(ctx, p); err != nil {
 				res.Warnings = append(res.Warnings, err.Error())
+			} else {
+				prs, _, _, meta, metaErr := a.Store.Pulls(ctx, p.ID)
+				if metaErr == nil {
+					res.MergeRequests = len(prs)
+				}
+				token, err := a.Box.Decrypt(p.TokenEnc)
+				if err == nil && metaErr == nil {
+					gh := a.NewGitHub(p.RepoURL, token)
+					if reader, ok := gh.(interface {
+						FetchGitHubIssues(context.Context, time.Time) ([]domain.Issue, error)
+					}); ok {
+						started := time.Now().UTC()
+						since := started.AddDate(0, -3, 0)
+						if !meta.GitHubIssuesSyncedAt.IsZero() {
+							since = meta.GitHubIssuesSyncedAt.Add(-time.Hour)
+						}
+						bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+						issues, e := reader.FetchGitHubIssues(bounded, since)
+						cancel()
+						if e == nil {
+							e = a.Store.SaveIssues(ctx, p.ID, issues)
+						}
+						if e != nil {
+							res.Warnings = append(res.Warnings, "GitHub Issues: "+e.Error())
+						} else {
+							res.Issues = len(issues)
+							meta.GitHubIssuesSyncedAt = started
+							if e := a.Store.SavePulls(ctx, p.ID, nil, meta); e != nil {
+								res.Warnings = append(res.Warnings, "GitHub Issues: "+e.Error())
+							}
+						}
+					}
+				}
 			}
 		}
 		return nil
@@ -33,7 +66,7 @@ func (a *App) syncProvider(ctx context.Context, p domain.Project, res *SyncResul
 	if err != nil {
 		return err
 	}
-	if !meta.Updated.IsZero() && p.LastSyncAt != nil && p.SyncStatus == domain.SyncOK {
+	if meta.ReviewEventVersion >= 2 && !meta.Updated.IsZero() && p.LastSyncAt != nil && p.SyncStatus == domain.SyncOK {
 		since = p.LastSyncAt.Add(-24 * time.Hour)
 	}
 	mrs, err := prov.FetchMergeRequests(ctx, since)

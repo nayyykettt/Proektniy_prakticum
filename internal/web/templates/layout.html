@@ -5,6 +5,80 @@
   {{with .Project}}<a class="btn btn-accent" href="/projects/{{.ID}}/settings" {{if eq $.Tab "settings"}}aria-current="page"{{end}}>Настройки</a>{{end}}
   <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn btn-outline" type="submit">Выйти</button></form>
 </div>{{end}}{{end}}
+{{define "project-mobile-nav"}}{{with .Project}}
+<nav class="project-menu-mobile" aria-labelledby="project-menu-title">
+  <p class="project-menu-kicker" id="project-menu-title">Навигация по проекту</p>
+  <section class="project-menu-section" aria-labelledby="project-menu-group-1">
+    <h2 class="project-menu-heading" id="project-menu-group-1">Работа</h2>
+    <div class="project-menu-grid">
+      <a class="project-menu-tile" data-menu-tab="overview" href="{{$.Links.Overview}}" {{if eq $.Tab "overview"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>Обзор</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="graph" href="{{$.Links.Graph}}#pulls">
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10m12 0V9a4 4 0 0 0-4-4h-2m3-3-3 3 3 3"/></svg>
+        <span>Очередь PR</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="board" href="{{$.Links.Board}}" {{if eq $.Tab "board"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M8 7v8m4-8v4m4-4v10"/></svg>
+        <span>Доска</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="team" href="{{$.Links.Team}}" {{if eq $.Tab "team"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m0-15a3 3 0 0 1 0 6m3 3a5 5 0 0 1 3 4v2"/></svg>
+        <span>Команда</span>
+      </a>
+    </div>
+  </section>
+  <section class="project-menu-section" aria-labelledby="project-menu-group-2">
+    <h2 class="project-menu-heading" id="project-menu-group-2">Аналитика</h2>
+    <div class="project-menu-grid">
+      <a class="project-menu-tile" data-menu-tab="analytics" href="{{$.Links.Analytics}}" {{if eq $.Tab "analytics"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 3v17h17M8 16v-4m5 4V8m5 8V5"/></svg>
+        <span>Аналитика</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="graph" href="{{$.Links.Graph}}" {{if eq $.Tab "graph"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m7.2 10.8 8.6-4.6m-8.6 7 8.6 4.6"/></svg>
+        <span>Граф PR</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="reports" href="{{$.Links.Reports}}" {{if eq $.Tab "reports"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4M9 12h6m-6 4h6"/></svg>
+        <span>Отчёты</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="delivery" href="{{$.Links.Delivery}}" {{if eq $.Tab "delivery"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4h13a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2zm0 14a2 2 0 0 1 2-2h13M8 8h7m-7 4h5"/></svg>
+        <span>Журнал поставки</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="analytics" href="{{$.Links.Analytics}}#agents">
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="7" width="14" height="12" rx="3"/><path d="M12 3v4M2 12h3m14 0h3m-13 0h.01m5.99 0h.01M9 16h6"/></svg>
+        <span>Разработка с ИИ</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="team" href="{{$.Links.Team}}#scoring-policy">
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h11m4 0h3M3 12h3m4 0h11M3 18h9m4 0h5"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+        <span>Правила оценки</span>
+      </a>
+    </div>
+  </section>
+  <section class="project-menu-section" aria-labelledby="project-menu-group-3">
+    <h2 class="project-menu-heading" id="project-menu-group-3">Управление</h2>
+    <div class="project-menu-grid">
+      <a class="project-menu-tile" data-menu-tab="projects" href="/projects">
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>Все проекты</span>
+      </a>
+      <a class="project-menu-tile" data-menu-tab="settings" href="/projects/{{.ID}}/settings" {{if eq $.Tab "settings"}}aria-current="page"{{end}}>
+        <svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m10.5 3-.6 2.1-1.7 1L6 5.5 4.5 8l1.5 1.6v2L4.5 13 6 15.6l2.2-.5 1.7 1 .6 2.1h3l.6-2.1 1.7-1 2.2.5 1.5-2.6-1.5-1.5v-2L19.5 8 18 5.5l-2.2.6-1.7-1L13.5 3z" transform="translate(0 1.5)"/><circle cx="12" cy="12" r="2.5"/></svg>
+        <span>Настройки</span>
+      </a>
+    </div>
+  </section>
+  {{if $.User.ID}}
+  <form class="project-menu-logout" method="post" action="/logout">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <button type="submit"><svg class="project-menu-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m-1-8h12m-4-4 4 4-4 4"/></svg><span>Выйти</span></button>
+  </form>
+  {{end}}
+</nav>
+{{end}}{{end}}
 {{define "layout"}}<!doctype html>
 <html lang="ru">
 <head>
@@ -79,6 +153,7 @@
     </nav>
     {{end}}
       {{template "header-user" .}}
+      {{template "project-mobile-nav" .}}
     </div>
     {{template "theme"}}
     <button class="btn btn-outline menu-toggle" aria-expanded="false" aria-controls="project-menu" type="button">Меню</button>

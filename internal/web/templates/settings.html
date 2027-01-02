@@ -175,11 +175,32 @@
   </div>
 </section>
 
+<section class="split" id="identities">
+  <div class="split-side">
+    <h2 class="display-s">Подтверждение участников</h2>
+    <p class="note">Имя и email из Git не подтверждают личность. Подтвердите принадлежащую разработчику запись, чтобы принимать и начислять баллы за её результаты. Подтверждение не служит доказательством авторства каждого коммита и не изменяет уже принятые начисления.</p>
+  </div>
+  <div class="stack">
+    {{range .Authors}}
+    <form method="post" action="/projects/{{$p.ID}}/authors/{{.ID}}/verify" class="form-grid">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="verified" value="{{if .Verified}}false{{else}}true{{end}}">
+      <div>
+        <b>{{.Name}}</b><br>
+        <span class="small faint">{{.Email}} {{.Login}}</span><br>
+        <span class="small">{{if .Verified}}{{if eq .VerificationSource "provider"}}Учётная запись провайдера{{else}}Подтверждён владельцем{{end}}{{else}}Не подтверждён{{end}}</span>
+      </div>
+      <button class="btn btn-outline" type="submit">{{if .Verified}}Снять подтверждение{{else}}Подтвердить{{end}}</button>
+    </form>
+    {{else}}<p class="faint">Записи появятся после синхронизации.</p>{{end}}
+  </div>
+</section>
+
 {{if gt (len .Authors) 1}}
 <section class="split">
   <div class="split-side">
     <h2 class="display-s">Объединение авторов</h2>
-    <p class="note">Если один человек коммитил с разных email (рабочий/личный), объедините записи — вся активность перейдёт к основной.</p>
+    <p class="note">Если вы независимо установили, что разные записи принадлежат одному разработчику, объедините их. Совпадения имени недостаточно. История активности перейдёт к основной записи; прошлые начисления останутся в журнале.</p>
   </div>
   <form method="post" action="/projects/{{$p.ID}}/authors/merge" class="form-grid">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

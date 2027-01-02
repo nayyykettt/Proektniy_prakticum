@@ -3,6 +3,7 @@ package provider
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,6 +88,8 @@ type apiUser struct {
 }
 
 type apiMR struct {
+	SHA                                                string
+	Diff_refs                                          struct{ Head_sha string }
 	Source_branch, Target_branch, Web_url, Description string
 	Draft                                              bool
 	Updated_at                                         time.Time
@@ -101,6 +104,9 @@ type apiMR struct {
 }
 
 type apiNote struct {
+	ID        int64
+	Commit_id string
+	Position  struct{ Old_path, New_path, Head_sha string }
 	Type      string
 	Body      string    `json:"body"`
 	System    bool      `json:"system"`
@@ -148,7 +154,7 @@ func (c *T1Code) FetchMergeRequests(ctx context.Context, since time.Time) ([]dom
 			IID: m.IID, Title: m.Title, State: state, CreatedAt: m.CreatedAt.UTC(),
 			MergedAt: utc(m.MergedAt), ClosedAt: utc(m.ClosedAt),
 			AuthorLogin: m.Author.Username, AuthorName: m.Author.Name,
-			Additions: -1, Deletions: -1,
+			Additions: -1, Deletions: -1, ProviderBot: m.Author.Bot, ProviderAuthorID: m.Author.ID,
 		}
 		pull := &domain.Pull{Source: m.Source_branch, Target: m.Target_branch, URL: m.Web_url, Body: m.Description, Draft: m.Draft, Updated: m.Updated_at.UTC(), EventsOK: true}
 		for _, u := range m.Reviewers {
@@ -156,6 +162,8 @@ func (c *T1Code) FetchMergeRequests(ctx context.Context, since time.Time) ([]dom
 				pull.Remote = append(pull.Remote, strings.ToLower(u.Username))
 			}
 		}
+		pull.HeadSHA = exactRevision(m.SHA, m.Diff_refs.Head_sha)
+		out[i].HeadRevision = pull.HeadSHA
 		out[i].Details = pull
 		if state == "merged" && out[i].MergedAt == nil { // старые версии API
 			out[i].MergedAt = utc(m.ClosedAt)
@@ -191,8 +199,8 @@ func (c *T1Code) FetchMergeRequests(ctx context.Context, since time.Time) ([]dom
 
 func (c *T1Code) fillDetails(ctx context.Context, mr *domain.MergeRequest) error {
 	path := fmt.Sprintf("/projects/%s/merge_requests/%d", c.project, mr.IID)
-	reviews := map[string]*domain.Review{}
-	var order []string
+	revision := "t1:initial"
+	var evidenceKnown = true
 	err := c.paginate(ctx, path+"/notes", url.Values{"sort": {"asc"}, "order_by": {"created_at"}}, func(dec *json.Decoder) error {
 		var notes []apiNote
 		if err := dec.Decode(&notes); err != nil {
@@ -200,58 +208,81 @@ func (c *T1Code) fillDetails(ctx context.Context, mr *domain.MergeRequest) error
 		}
 		for _, n := range notes {
 			body := strings.ToLower(strings.TrimSpace(n.Body))
+			if n.CreatedAt.IsZero() {
+				continue
+			}
+			event := domain.ReviewEvent{Actor: strings.ToLower(n.Author.Username), ActorID: n.Author.ID, At: n.CreatedAt.UTC(), ReviewID: n.ID}
+			if n.ID > 0 {
+				event.EventKey = fmt.Sprintf("t1:note:%d", n.ID)
+			}
+			independent := human(n.Author.Username, mr.AuthorLogin) && !n.Author.Bot && (mr.ProviderAuthorID == 0 || n.Author.ID != mr.ProviderAuthorID)
 			if n.System {
-				event := domain.ReviewEvent{Actor: strings.ToLower(n.Author.Username), At: n.CreatedAt.UTC()}
 				switch {
 				case body == "marked this merge request as ready" || body == "marked this merge request as ready for review":
 					event.Kind = "ready"
-				case body == "requested changes" && human(n.Author.Username, mr.AuthorLogin) && !n.Author.Bot:
+				case body == "requested changes" && independent:
 					event.Kind = "changes"
+				case body == "approved this merge request" && independent:
+					event.Kind = "approved"
+				case body == "unapproved this merge request" && independent:
+					event.Kind = "dismissed"
 				case strings.HasPrefix(body, "requested review from @") && !strings.Contains(strings.TrimPrefix(body, "requested review from @"), " "):
 					event.Kind = "assign"
 					event.Target = strings.TrimPrefix(body, "requested review from @")
-				case strings.HasPrefix(body, "added ") && strings.Contains(body, " commit"):
+				case strings.HasPrefix(body, "added ") && strings.Contains(body, " commit"), strings.Contains(body, "force-pushed"):
 					event.Kind = "revision"
+					revision = ""
+					if event.EventKey != "" {
+						revision = event.EventKey
+					}
 				}
-				if event.Kind != "" {
-					mr.Details.Events = append(mr.Details.Events, event)
+			} else {
+				if !independent {
+					continue
+				}
+				mr.Comments++
+				if n.Type == "DiffNote" {
+					event.Kind = "review" // graph/response time, not an approval
+					if n.Position.New_path != "" {
+						event.Path = n.Position.New_path
+					}
+					if event.Path == "" {
+						event.Path = n.Position.Old_path
+					}
+				} else {
+					continue // general discussion is not review evidence
 				}
 			}
-			approve := n.System && body == "approved this merge request"
-			if (n.System && !approve) || n.Author.Username == "" || n.Author.Username == mr.AuthorLogin {
+			if event.Kind == "" {
 				continue
 			}
-			if !n.Author.Bot && human(n.Author.Username, mr.AuthorLogin) && (approve || n.Type == "DiffNote") {
-				kind := "review"
-				if approve {
-					kind = "approved"
+			if event.Kind == "approved" || event.Kind == "changes" || event.Kind == "dismissed" {
+				event.Commit = exactRevision(n.Commit_id, n.Position.Head_sha)
+				// A timeline marker identifies an episode but not the exact
+				// commit reviewed. Never use it as a final-version proof.
+				if event.Commit == "" {
+					event.Commit = revision
 				}
-				mr.Details.Events = append(mr.Details.Events, domain.ReviewEvent{Kind: kind, Actor: strings.ToLower(n.Author.Username), At: n.CreatedAt.UTC()})
+				if event.EventKey == "" {
+					evidenceKnown = false
+				}
+				if event.EventKey != "" {
+					mr.Reviews = append(mr.Reviews, domain.Review{EventKey: event.EventKey, Kind: event.Kind, Revision: event.Commit, At: event.At, AuthorLogin: event.Actor, AuthorName: n.Author.Name, ProviderActorID: event.ActorID})
+					if event.Kind != "dismissed" && (mr.FirstReviewAt == nil || event.At.Before(*mr.FirstReviewAt)) {
+						at := event.At
+						mr.FirstReviewAt = &at
+					}
+				}
 			}
-			r := reviews[n.Author.Username]
-			if r == nil {
-				r = &domain.Review{AuthorLogin: n.Author.Username, AuthorName: n.Author.Name, At: n.CreatedAt.UTC()}
-				reviews[n.Author.Username] = r
-				order = append(order, n.Author.Username)
-			}
-			if !approve {
-				r.Comments++
-				mr.Comments++
-			}
+			mr.Details.Events = append(mr.Details.Events, event)
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	for _, login := range order {
-		r := *reviews[login]
-		mr.Reviews = append(mr.Reviews, r)
-		if mr.FirstReviewAt == nil || r.At.Before(*mr.FirstReviewAt) {
-			at := r.At
-			mr.FirstReviewAt = &at
-		}
-	}
+	mr.ReviewsComplete = evidenceKnown
+	// HeadRevision comes from the provider's structured SHA, not a note.
 	add, del, err := c.diffSize(ctx, path, mr.Details)
 	if err != nil {
 		var apiErr *APIError
@@ -362,7 +393,7 @@ func (c *T1Code) FetchIssues(ctx context.Context, since time.Time) ([]domain.Iss
 				assignee = &is.Assignees[0]
 			}
 			if assignee != nil {
-				d.AssigneeLogin, d.AssigneeName = assignee.Username, assignee.Name
+				d.AssigneeLogin, d.AssigneeName, d.AssigneeBot = assignee.Username, assignee.Name, assignee.Bot
 			}
 			out = append(out, d)
 		}
@@ -588,4 +619,25 @@ func (c *T1Code) ReviewMembers(ctx context.Context, meta *domain.PullCache) erro
 		meta.Accounts, meta.Blocked = accounts, blocked
 	}
 	return err
+}
+
+func exactRevision(values ...string) string {
+	var out string
+	for _, v := range values {
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v == "" {
+			continue
+		}
+		if len(v) != 40 && len(v) != 64 {
+			return ""
+		}
+		if _, err := hex.DecodeString(v); err != nil {
+			return ""
+		}
+		if out != "" && out != v {
+			return ""
+		}
+		out = v
+	}
+	return out
 }

@@ -63,7 +63,7 @@ func TestBranchSnapshot(t *testing.T) {
 	requireOK(t, err)
 	d, err = a.Analyze(ctx, id, period, Scope{})
 	requireOK(t, err)
-	if d.Snapshot.Summary.Commits != 1 || d.Snapshot.Summary.FilesTracked != 1 || d.Contribution.Total != 1 {
+	if d.Snapshot.Summary.Commits != 1 || d.Snapshot.Summary.FilesTracked != 1 || d.Contribution.Total != 0 {
 		t.Errorf("остались недостижимые коммиты: %+v", d.Snapshot.Authors)
 	}
 	set(head.Name(), tip)
@@ -92,7 +92,7 @@ func TestHumanContribution(t *testing.T) {
 	requireOK(t, a.Store.SaveIssues(ctx, id, issues))
 	d, err := a.Analyze(ctx, id, period, Scope{})
 	requireOK(t, err)
-	if d.Snapshot.Summary.IssuesClosed != 2 || d.Contribution.Total != 10 || len(d.Contribution.Scores) != 2 {
+	if d.Snapshot.Summary.IssuesClosed != 2 || d.Contribution.Total != 0 || len(d.Contribution.Scores) != 0 || len(d.Contribution.Provisional) != 2 {
 		t.Fatalf("задачи и баллы людей: %+v", d.Contribution.Scores)
 	}
 	for _, r := range d.Recommendations {
@@ -100,17 +100,17 @@ func TestHumanContribution(t *testing.T) {
 			t.Error("закрытые задачи не замечены")
 		}
 	}
-	aid := d.Contribution.Scores[0].AuthorID
+	aid := d.Contribution.Provisional[0].AuthorID
 	personal, err := a.Analyze(ctx, id, period, Scope{AuthorID: aid})
 	requireOK(t, err)
 	sc := personal.Contribution
-	if len(sc.Scores) != 1 || sc.Scores[0].Share != 50 || sc.Total != 5 || len(sc.Events) != 1 || sc.Events[0].AuthorID != aid {
+	if len(sc.Scores) != 0 || sc.Total != 0 || len(sc.Events) != 0 || len(sc.Provisional) != 1 || sc.Provisional[0].AuthorID != aid || personal.Snapshot.Summary.IssuesClosed != 1 {
 		t.Errorf("персональный срез: %+v", sc)
 	}
 	bot := when.Add(time.Minute)
 	human := when.Add(8 * time.Hour)
 	merge := when.Add(12 * time.Hour)
-	mr := domain.MergeRequest{IID: 1, AuthorName: "Bob", AuthorLogin: "bob", CreatedAt: when, MergedAt: &merge, FirstReviewAt: &bot, Reviews: []domain.Review{{AuthorLogin: "renovate[bot]", At: bot}, {AuthorLogin: "alex", At: human}}}
+	mr := domain.MergeRequest{IID: 1, AuthorName: "Bob", AuthorLogin: "bob", CreatedAt: when, MergedAt: &merge, FirstReviewAt: &bot, HeadRevision: "head", ReviewsComplete: true, Reviews: []domain.Review{{AuthorLogin: "renovate[bot]", At: bot, Kind: "approved", EventKey: "bot-review", Revision: "head"}, {AuthorLogin: "alex", At: human, Kind: "approved", EventKey: "human-review", Revision: "head"}}}
 	for _, onlyBot := range []bool{false, true} {
 		if onlyBot {
 			mr.Reviews = mr.Reviews[:1]

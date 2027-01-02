@@ -302,15 +302,8 @@ func (f *flowBoard) rank(row *FlowRow, end time.Time) []Choice {
 		if x.Modules == 0 && h.Modules > 0 {
 			x.Modules = min(h.Modules, len(s.Modules))
 		}
-		seen := map[int]bool{}
-		for _, dir := range s.Modules {
-			for iid, t := range f.index.modules[dir][k] {
-				if iid != p.IID && t.Before(f.now) {
-					seen[iid] = true
-				}
-			}
-		}
-		x.Reviews = len(seen)
+		count, scoped, weight := f.index.experience(s.Modules, k, p.IID, f.now)
+		x.Reviews = count
 		experience := p.Stack[k]
 		matches := 0
 		for _, l := range s.Languages {
@@ -332,7 +325,7 @@ func (f *flowBoard) rank(row *FlowRow, end time.Time) []Choice {
 			coverage * (.6 + .4*freshness),
 			float64(matches) / float64(max(1, len(s.Languages))),
 			1 - math.Exp(-float64(experience[""])/10),
-			1 - math.Exp(-float64(x.Reviews)/3),
+			1 - math.Exp(-weight/3),
 			max(0, 1-x.Relative),
 			1 / (1 + recent),
 		}
@@ -356,6 +349,8 @@ func (f *flowBoard) rank(row *FlowRow, end time.Time) []Choice {
 			x.Reason = "Ожидается сверка назначения с GitHub"
 		case !eligible(p, k):
 			x.Reason = "Автор PR"
+		case strings.HasPrefix(k, "git:"):
+			x.Reason = "Не подтверждена учётная запись разработчика"
 		case slices.Contains(row.assigned, k):
 			x.Reason = "Уже назначен"
 		case metrics.IsBot(domain.Author{Login: k, Name: w.Name}) || f.meta.Blocked[k]:
@@ -366,7 +361,7 @@ func (f *flowBoard) rank(row *FlowRow, end time.Time) []Choice {
 			x.Reason = "Не подтверждён доступ GitHub"
 		case c.ExcludeLate && w.Violations > 0:
 			x.Reason = "Есть просрочки"
-		case !p.FilesOK || !p.EventsOK || p.MissingCommits || s.Files == 0 || coverage == 0 && matches == 0 && x.Reviews == 0:
+		case !p.FilesOK || !p.EventsOK || p.MissingCommits || s.Files == 0 || coverage == 0 && matches == 0 && scoped == 0:
 			x.Reason = "Недостаточно данных о компетенциях"
 		case x.Skill < float64(c.Minimum):
 			x.Reason = "Ниже порога компетенций"

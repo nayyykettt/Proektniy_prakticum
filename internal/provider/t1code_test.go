@@ -45,11 +45,11 @@ func fakeT1(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	}))
 	mux.HandleFunc("GET /api/v4/projects/group%2Fapp/merge_requests/1/notes", auth(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `[
-			{"body":"added 1 commit","system":true,"created_at":"2026-03-02T09:30:00Z","author":{"username":"ivan"}},
+			{"id":4,"body":"added 1 commit","system":true,"created_at":"2026-03-02T09:30:00Z","author":{"username":"ivan"}},
 			{"body":"LGTM?","system":false,"created_at":"2026-03-02T09:40:00Z","author":{"username":"ivan"}},
 			{"body":"Поправь имя","system":false,"created_at":"2026-03-02T11:00:00Z","author":{"username":"anna","name":"Анна"}},
 			{"body":"ещё","system":false,"created_at":"2026-03-02T12:00:00Z","author":{"username":"anna","name":"Анна"}},
-			{"body":"approved this merge request","system":true,"created_at":"2026-03-02T13:00:00Z","author":{"username":"petr","name":"Пётр"}}]`)
+			{"id":9,"body":"approved this merge request","system":true,"created_at":"2026-03-02T13:00:00Z","author":{"username":"petr","name":"Пётр"}}]`)
 	}))
 	mux.HandleFunc("GET /api/v4/projects/group%2Fapp/merge_requests/1/diffs", auth(func(w http.ResponseWriter, r *http.Request) {
 		// Первый запрос — 429, клиент должен повторить.
@@ -112,11 +112,12 @@ func TestFetchMergeRequests(t *testing.T) {
 	if hits.Load() != 2 {
 		t.Errorf("ожидался повтор после 429, запросов: %d", hits.Load())
 	}
-	// Ревьюеры: Анна (2 комментария) и Пётр (approve); автор и системные заметки не учитываются.
-	if len(mr.Reviews) != 2 || mr.Reviews[0].AuthorLogin != "anna" || mr.Reviews[0].Comments != 2 || mr.Comments != 2 {
+	// Анна оставила два комментария, но они не являются решениями ревью.
+	// Пётр одобрил MR без дополнительных комментариев.
+	if len(mr.Reviews) != 1 || mr.Reviews[0].AuthorLogin != "petr" || mr.Reviews[0].Kind != "approved" || mr.Reviews[0].Revision != "t1:note:4" || mr.Comments != 2 {
 		t.Fatalf("ревью: %+v comments=%d", mr.Reviews, mr.Comments)
 	}
-	if mr.FirstReviewAt == nil || mr.FirstReviewAt.Hour() != 11 {
+	if mr.FirstReviewAt == nil || mr.FirstReviewAt.Hour() != 13 {
 		t.Errorf("первое ревью: %v", mr.FirstReviewAt)
 	}
 	if mrs[1].Additions != -1 {
@@ -155,7 +156,7 @@ func TestFetchMoreThan500MergeRequests(t *testing.T) {
 		t.Fatalf("MR=%d notes=%d err=%v", len(mrs), notes.Load(), err)
 	}
 	for _, mr := range mrs {
-		if len(mr.Reviews) != 1 || mr.Additions != 1 {
+		if len(mr.Reviews) != 0 || mr.Comments != 1 || mr.Additions != 1 {
 			t.Fatalf("детали MR %d потеряны: %+v", mr.IID, mr)
 		}
 	}
@@ -295,5 +296,35 @@ func TestT1PullDetailsAndReviewers(t *testing.T) {
 	}
 	if err = c.Assign(t.Context(), 8, nil, []string{"alice"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestT1StructuredHeadAndReviewRevision(t *testing.T) {
+	const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/merge_requests"):
+			fmt.Fprintf(w, `[{"iid":9,"state":"merged","sha":%q,"created_at":"2026-01-01T00:00:00Z","merged_at":"2026-01-03T00:00:00Z","author":{"username":"owner"}}]`, sha)
+		case strings.HasSuffix(r.URL.Path, "/notes"):
+			fmt.Fprintf(w, `[{"id":1,"system":true,"body":"approved this merge request","created_at":"2026-01-01T01:00:00Z","author":{"username":"one"}},
+			{"id":2,"body":"approved this merge request","commit_id":%q,"created_at":"2026-01-01T02:00:00Z","author":{"username":"two"}},
+			{"id":3,"system":true,"body":"approved this merge request","commit_id":%q,"created_at":"2026-01-01T03:00:00Z","author":{"username":"three"}}]`, sha, sha)
+		case strings.HasSuffix(r.URL.Path, "/diffs"):
+			fmt.Fprint(w, `[]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	mrs, err := newClient(t, srv, "").FetchMergeRequests(t.Context(), time.Time{})
+	if err != nil || len(mrs) != 1 {
+		t.Fatal(mrs, err)
+	}
+	m := mrs[0]
+	if m.HeadRevision != sha || len(m.Reviews) != 2 || m.Reviews[0].Revision != "t1:initial" || m.Reviews[1].Revision != sha || m.Reviews[1].AuthorLogin != "three" {
+		t.Fatalf("expected explicit SHA only on system decision: %+v", m)
+	}
+	if exactRevision("aabb", sha) != "" || exactRevision(sha, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") != "" {
+		t.Fatal("weak or contradictory version accepted")
 	}
 }
