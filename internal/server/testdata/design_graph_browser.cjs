@@ -131,6 +131,7 @@ async function run() {
     await goto("/login", "!!document.querySelector('input[name=login]')");
     await value("document.querySelector('input[name=login]').value='graph-preview';document.querySelector('input[name=password]').value='preview-1234';document.querySelector('form').requestSubmit()");
     await wait("!!document.querySelector('.project-grid')", "sign-in redirect");
+    await require("./mobile_project_menu.cjs")({project, goto, value, wait, click, viewport, screenshot, send});
     // Actual navigation link clicks (not mocked routes): compare stable header
     // geometry across active tabs, dark/light theme, scroll and mobile menu.
     const headerBaseline = process.env.TEAMPULSE_NAV_AUDIT === "baseline";
@@ -141,7 +142,7 @@ async function run() {
     const headerGeometry=()=>value(`(()=>{const out={}; const add=(k,n)=>{if(!n)return;const r=n.getBoundingClientRect();if(r.width<=0||r.height<=0||getComputedStyle(n).visibility==='hidden')return;out[k]=[r.x,r.y,r.width,r.height].map(x=>Math.round(x*100)/100)};
       for(const [k,sel] of Object.entries({bar:'.topbar',inner:'.topbar-in',brand:'.topbar .brand',theme:'.topbar .theme',toggle:'.topbar .menu-toggle',nav:'.topbar .tabs',settings:'.topbar .user a',logout:'.topbar form[action="/logout"] button',main:'main'}))add(k,document.querySelector(sel));
       for(const a of document.querySelectorAll('.topbar .tabs a:not(.mobile-link)'))add('tab:'+a.textContent.trim(),a);
-      return {boxes:out,shift:window.__headerShift||[],scrollY,scrollHeight:document.documentElement.scrollHeight,windowHeight:innerHeight,position:getComputedStyle(document.querySelector('.topbar')).position,active:[...document.querySelectorAll('.topbar .tabs [aria-current]')].map(n=>n.textContent.trim())};
+      return {boxes:out,pwaHeight:document.querySelector(".pwa-tools")?.getBoundingClientRect().height||0,shift:window.__headerShift||[],scrollY,scrollHeight:document.documentElement.scrollHeight,windowHeight:innerHeight,position:getComputedStyle(document.querySelector('.topbar')).position,active:[...document.querySelectorAll('.topbar .tabs [aria-current]')].map(n=>n.textContent.trim())};
     })()`);
     const diffs=(a,b,keys,fields=[0,1,2,3])=>Object.fromEntries(keys.filter(k=>a[k]&&b[k]).map(k=>[k,Math.max(...fields.map(i=>Math.abs(a[k][i]-b[k][i]))) ]).filter(([,v])=>v>0.75));
     const headerMeasurements=[];
@@ -157,7 +158,8 @@ async function run() {
       for(const label of navLabels){
         if(label!==navLabels[0]){
           if(width<1151)await click(".menu-toggle");
-          await value("[...document.querySelectorAll('.topbar .tabs a:not(.mobile-link)')].find(n=>n.textContent.trim()==="+JSON.stringify(label)+").click()");
+          const links = width<=640 ? '.project-menu-tile' : '.topbar .tabs a:not(.mobile-link)';
+          await value("[...document.querySelectorAll("+JSON.stringify(links)+")].find(n=>n.textContent.trim()==="+JSON.stringify(label)+").click()");
           await wait("document.readyState==='complete' && document.querySelector('.topbar .tabs [aria-current]')?.textContent.trim()==="+JSON.stringify(label),"nav "+label);
           if(width<1151)requireHeader(await value("document.querySelector('.menu-toggle').getAttribute('aria-expanded')==='false'"),"menu closes on navigation "+label+"@"+width);
         }
@@ -198,11 +200,16 @@ async function run() {
         requireHeader(!Object.keys(closedShift).length,"cross-page stable closed geometry "+label+"@"+width,closedShift);
         if(width<1151){
           await click(".menu-toggle");
-          await wait("document.querySelector('.menu-toggle').getAttribute('aria-expanded')==='true' && document.querySelector('.tabs').getBoundingClientRect().height>0","open menu");
+          const shownNav = width<=640 ? '.project-menu-mobile' : '#project-nav';
+          await wait("document.querySelector('.menu-toggle').getAttribute('aria-expanded')==='true' && document.querySelector("+JSON.stringify(shownNav)+").getBoundingClientRect().height>0","open menu");
           const open=opened=await headerGeometry();
           if(!refOpen)refOpen=open.boxes;
           const openShift=diffs(refOpen,open.boxes,keys);
-          const anchorShift=diffs(closed.boxes,open.boxes,["brand","theme","toggle","bar","main"],[0,1,2]);
+          // Chromium may emit beforeinstallprompt while this menu is open:
+          // ignore only the measured height delta of that independent install row.
+          const openGeometry={...open.boxes,main:[...open.boxes.main]};
+          openGeometry.main[1]-=open.pwaHeight-closed.pwaHeight;
+          const anchorShift=diffs(closed.boxes,openGeometry,["brand","theme","toggle","bar","main"],[0,1,2]);
           requireHeader(!Object.keys(openShift).length,"cross-page stable menu open "+label+"@"+width,openShift);
           requireHeader(!Object.keys(anchorShift).length && Math.abs(closed.boxes.bar[3]-open.boxes.bar[3])<1,"menu overlay without topbar/body reflow "+label+"@"+width,anchorShift);
           if(label===navLabels[0])await screenshot("header-open-"+width);

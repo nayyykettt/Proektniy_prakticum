@@ -39,11 +39,43 @@
         if (!account.contains(e.target)) account.open = false;
       });
     }
+    const tiles = projectMenu?.querySelector(".project-menu-mobile");
+    // Go resolves the active page, while the browser alone knows the fragment.
+    const parentTile = tiles?.querySelector('a[aria-current="page"]');
+    const queueTab = parentTile?.dataset.menuTab === "graph" &&
+      document.querySelector('.review-views button[aria-controls="pr-board"]');
+    function syncTile(hash = location.hash) {
+      if (!parentTile) return;
+      const section = hash && Array.from(tiles.querySelectorAll("a[data-menu-tab]")).find(a =>
+        a.dataset.menuTab === parentTile.dataset.menuTab && a.pathname === location.pathname && a.hash === hash);
+      const current = section || parentTile;
+      for (const link of tiles.querySelectorAll("a[aria-current]")) {
+        if (link !== current) link.removeAttribute("aria-current");
+      }
+      current.setAttribute("aria-current", section ? "location" : "page");
+    }
+    if (parentTile) {
+      syncTile();
+      window.addEventListener("hashchange", () => syncTile());
+    }
+    const phone = tiles && window.matchMedia?.("(max-width: 640px)");
     const menuOpen = () => toggle?.getAttribute("aria-expanded") === "true";
     function menu(open) {
       if (!toggle || menuOpen() === open) return;
       toggle.setAttribute("aria-expanded", String(open));
       toggle.textContent = open ? "Закрыть" : "Меню";
+      if (open && phone?.matches) {
+        // The graph can switch to its queue without updating the page fragment.
+        if (queueTab) syncTile(queueTab.getAttribute("aria-pressed") === "true" ? "#pulls" : "");
+        // In DOM order the panel precedes the trigger; Tab would otherwise skip it.
+        const first = tiles.querySelector("a[aria-current]") || tiles.querySelector("a[href]");
+        first?.focus({preventScroll:true});
+        if (first) {
+          const bounds = projectMenu.getBoundingClientRect(), tile = first.getBoundingClientRect();
+          if (tile.top < bounds.top) projectMenu.scrollTop += tile.top - bounds.top;
+          else if (tile.bottom > bounds.bottom) projectMenu.scrollTop += tile.bottom - bounds.bottom;
+        }
+      }
     }
     if (toggle) {
       toggle.addEventListener("click", () => menu(!menuOpen()));
@@ -53,13 +85,35 @@
           if (!projectMenu.contains(e.target)) return menu(false);
           const link = e.target.closest?.("a[href]");
           if (link && !e.defaultPrevented && !(e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) &&
-              !link.hasAttribute("download") && (!link.target || link.target === "_self")) menu(false);
-          // Follow the normal link, including same-page hashes. No scrolling here.
+              !link.hasAttribute("download") && (!link.target || link.target === "_self")) {
+            menu(false);
+            // Selecting the same #pulls URL after switching in-page fires no hashchange.
+            if (phone?.matches && queueTab && tiles.contains(link) && link.href === location.href &&
+                link.hash === "#pulls" && queueTab.getAttribute("aria-pressed") !== "true") queueTab.click();
+          }
+          // Let the browser follow the original link, including same-page anchors.
         });
+      }
+      function closeForLayout() {
+        if (!menuOpen()) return;
+        const hadFocus = toggle === document.activeElement || projectMenu?.contains(document.activeElement);
+        menu(false);
+        if (hadFocus) {
+          const next = getComputedStyle(toggle).display !== "none" ? toggle :
+            projectMenu?.querySelector(".tabs a[aria-current]") || projectMenu?.querySelector(".tabs a[href]");
+          next?.focus({preventScroll:true});
+        }
+      }
+      if (phone) {
+        document.addEventListener("focusin", e => {
+          // Disclosure, not a modal: leaving it by Tab reveals the newly focused control.
+          if (phone.matches && menuOpen() && !projectMenu.contains(e.target) && e.target !== toggle) menu(false);
+        });
+        phone.addEventListener("change", closeForLayout);
       }
       window.addEventListener("resize", () => {
         // Collapse stale mobile state if the desktop menu becomes visible.
-        if (menuOpen() && getComputedStyle(toggle).display === "none") menu(false);
+        if (menuOpen() && getComputedStyle(toggle).display === "none") closeForLayout();
       });
       window.addEventListener("pageshow", e => { if (e.persisted) menu(false); });
     }
