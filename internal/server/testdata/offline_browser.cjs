@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { launchChrome } = require("./chromium_process.cjs");
 const [base, bin] = process.argv.slice(2);
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -30,15 +30,10 @@ async function run() {
   }
 }
 async function launch(profile,cold) {
-  const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
-    "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-    "--disable-sync", "--disable-component-update", "--disable-extensions", "--mute-audio",
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
-    "about:blank"], {stdio:"ignore"});
+  const chrome = launchChrome(bin, profile);
   let socket,inspect;
   try {
-    const active = await until(async () => fs.readFile(path.join(profile, "DevToolsActivePort"), "utf8"), "Chrome debugging port");
-    const port = active.trim().split("\n")[0];
+    const port = await chrome.debuggingPort();
     const tabs = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
     const tab = tabs.find(t => t.type === "page");
     assert.ok(tab);
@@ -244,8 +239,7 @@ async function launch(profile,cold) {
     throw error;
   } finally {
     socket?.close();
-    chrome.kill("SIGTERM");
-    await Promise.race([new Promise(resolve=>chrome.once("exit",resolve)),delay(2000)]);
+    await chrome.close();
   }
 }
 run().catch(error=>{console.error(error);process.exitCode=1});

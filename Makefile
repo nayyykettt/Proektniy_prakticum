@@ -22,9 +22,10 @@ test-ui:        ## jsdom, Chrome и Firefox при наличии TEAMPULSE_CHRO
 
 test-ui-ci:
 	@set -e; \
-	chrome=$$(node -p 'require("playwright").chromium.executablePath()'); \
-	firefox=$$(node -p 'require("playwright").firefox.executablePath()'); \
-	test -x "$$chrome"; test -x "$$firefox"; \
+	chrome=$${TEAMPULSE_CHROME_BIN-$$(node -p 'require("playwright").chromium.executablePath()')}; \
+	test -x "$$chrome" || { printf 'Chrome is not executable: %s\n' "$$chrome" >&2; exit 1; }; \
+	firefox=$${TEAMPULSE_FIREFOX_BIN-$$(node -p 'require("playwright").firefox.executablePath()')}; \
+	test -x "$$firefox" || { printf 'Firefox is not executable: %s\n' "$$firefox" >&2; exit 1; }; \
 	TEAMPULSE_CHROME_BIN="$$chrome" TEAMPULSE_FIREFOX_BIN="$$firefox" $(MAKE) test-ui
 
 test-integration: ## Сценарий с реальным публичным репозиторием (нужен интернет)

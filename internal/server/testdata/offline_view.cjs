@@ -72,8 +72,9 @@ test('Размер ответа остаётся ограниченным при
 });
 let JSDOM;
 try { ({JSDOM} = require('jsdom')); } catch {}
-test('Переходы, XSS, масштаб графа и отложенное назначение', {skip:!JSDOM}, async()=>{
+test('Переходы, XSS, масштаб графа и отложенное назначение', {skip:!JSDOM,timeout:5000}, async t=>{
   const {window} = new JSDOM('<main></main>',{runScripts:'outside-only'});
+  t.after(()=>window.close());
   window.Worker = Worker;
   const render = window.eval(fs.readFileSync(js+'offline-view.js','utf8').replace('export function render','function render')+'\nrender');
   const source = sample();
@@ -82,7 +83,11 @@ test('Переходы, XSS, масштаб графа и отложенное �
   let item;
   const dispose = render(root,source,{saveFilters:()=>{},enqueue:async op=>{item=op;}});
   assert.equal(root.querySelector('script'),null);
-  const click = text => Array.from(root.querySelectorAll('button')).find(b=>b.textContent.startsWith(text)).click();
+  const click = (text, within=root) => {
+    const button = Array.from(within.querySelectorAll('button')).find(b=>b.textContent.startsWith(text));
+    assert.ok(button, 'Не найдена кнопка: '+text);
+    button.click();
+  };
   click('Граф и файлы');
   const drawing = root.querySelector('svg.ov-graph');
   assert.equal(drawing.querySelectorAll('line').length,5);
@@ -93,12 +98,14 @@ test('Переходы, XSS, масштаб графа и отложенное �
   click('Анна');
   assert.equal(root.querySelectorAll('.ov-graph line').length,2);
   click('Pull Requests');
-  root.querySelector('details').open = true;
-  await new Promise(resolve=>setTimeout(resolve,10));
-  click('Предложить');
+  const pull = root.querySelector('details');
+  assert.ok(pull);
+  const opened = new Promise(resolve=>pull.addEventListener('toggle',resolve,{once:true}));
+  pull.open = true;
+  await opened; // Карточка создаёт кнопки только при обработке события toggle.
+  click('Предложить', pull);
   assert.equal(item.head,'abc');
   assert.equal(item.after[0],'ivan');
   dispose();
   assert.equal(root.childElementCount,0);
-  window.close();
 });
