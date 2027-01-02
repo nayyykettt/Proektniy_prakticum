@@ -214,6 +214,10 @@ section[id] { scroll-margin-top:94px }
 /* Shared TeamPulse header: one stable top row across pages and themes.
    Active states alter color only; the collapsed menu is an overlay, not a
    second row in the normal page flow. */
+/* Keep the viewport's classic scrollbar gutter through short/long pages
+   and while the mobile menu locks document scrolling. Overlay scrollbars
+   reserve no space; on narrow screens use one gutter, not two. */
+html:has(> body > main.page) { scrollbar-gutter: stable }
 @media (min-width: 761px) {
   html:has(> body > main.page) { scrollbar-gutter: stable both-edges }
 }

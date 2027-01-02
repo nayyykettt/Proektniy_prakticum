@@ -4,14 +4,14 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 
-function launchChrome(bin, profile) {
+function launchChrome(bin, profile, extraArgs = []) {
   const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--disable-sync", "--disable-component-update", "--disable-extensions", "--mute-audio",
     // Use a repeatable credential store for disposable, isolated test profiles.
     "--password-store=basic", "--use-mock-keychain",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
-    "about:blank"], {stdio:["ignore", "ignore", "pipe"]});
+    ...extraArgs, "about:blank"], {stdio:["ignore", "ignore", "pipe"]});
   // Save only the startup tail. Do not accumulate browser logs from test sessions.
   let stderr = "", starting = true, stopped;
   chrome.stderr.setEncoding("utf8");
