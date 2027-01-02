@@ -63,20 +63,31 @@ func (h *Handler) oauthStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	next := httpx.SafeNext(r.URL.Query().Get("next"))
+	query := r.URL.Query()
+	next := httpx.SafeNext(query.Get("next"))
+	remember := len(query["remember"]) == 1 && query.Get("remember") == "1"
 	if len(next) > 1800 {
 		next = "/"
 	}
 	// Начинаем на том же хосте, куда вернётся браузер с cookie.
 	base, _ := url.Parse(h.App.Cfg.OAuthBaseURL)
 	if !strings.EqualFold(base.Host, r.Host) {
-		http.Redirect(w, r, h.App.Cfg.OAuthBaseURL+"/oauth/"+p.name+"?next="+url.QueryEscape(next), 303)
+		start := url.Values{"next": {next}}
+		if remember {
+			start.Set("remember", "1")
+		}
+		http.Redirect(w, r, h.App.Cfg.OAuthBaseURL+"/oauth/"+p.name+"?"+start.Encode(), 303)
 		return
 	}
 	state := rand.Text()
 	verifier := rand.Text() + rand.Text()
 	challenge := sha256.Sum256([]byte(verifier))
 	flow := strings.Join([]string{p.name, state, verifier, base64.RawURLEncoding.EncodeToString([]byte(next))}, ":")
+	// The user opts in at the start only. Bind this decision to the same
+	// signed short-lived flow as state and PKCE; never trust callback flags.
+	if remember {
+		flow += ":remember"
+	}
 	http.SetCookie(w, p.cookie(h.Auth.Box.NewSession(flow, 10*time.Minute), 600))
 	q := url.Values{"client_id": {p.ID}, "response_type": {"code"}, "redirect_uri": {p.callback}, "state": {state},
 		"code_challenge_method": {"S256"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}}
@@ -102,7 +113,9 @@ func (h *Handler) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	q := r.URL.Query()
-	if len(parts) != 4 || parts[0] != p.name || !secure.Equal(parts[1], q.Get("state")) {
+	// A four-field flow is the regular (also pre-upgrade) login.
+	remember := len(parts) == 5 && parts[4] == "remember"
+	if (!remember && len(parts) != 4) || parts[0] != p.name || !secure.Equal(parts[1], q.Get("state")) {
 		h.renderAuth(w, r, 400, "login", "", "Ссылка для входа недействительна или устарела. Начните вход заново.")
 		return
 	}
@@ -120,7 +133,7 @@ func (h *Handler) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?msg=oauth_failed&next="+url.QueryEscape(next), 303)
 		return
 	}
-	if err = h.Auth.LoginOAuth(w, r, p.name, subject); err != nil {
+	if err = h.Auth.LoginOAuthRemember(w, r, p.name, subject, remember); err != nil {
 		h.App.Log.Error("OAuth", "provider", p.name, "err", err)
 		h.renderAuth(w, r, 500, "login", "", "Не удалось открыть сессию. Повторите позже.")
 		return

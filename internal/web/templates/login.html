@@ -1,6 +1,7 @@
 {{define "pageHead"}}
 <script src="{{asset "auth-switch.js"}}" defer></script>
 <script src="{{asset "auth-video.js"}}" defer></script>
+{{if eq .Mode "login"}}<script src="{{asset "auth-remember.js"}}" defer></script>{{end}}
 <script type="module" src="{{asset "offline.js"}}"></script>
 {{end}}
 {{define "content"}}
@@ -64,7 +65,13 @@
         <button type="submit" class="btn-wide">Зарегистрироваться <span aria-hidden="true">→</span></button>
         <p class="auth-foot">Уже есть аккаунт? <a href="/login{{if ne .Next "/"}}?next={{.Next}}{{end}}">Войдите</a>.</p>
         {{else}}
-        <button type="submit" class="btn-wide">Войти <span aria-hidden="true">→</span></button>
+        <div class="auth-login-actions">
+          <label class="check auth-remember" for="remember">
+            <input type="checkbox" id="remember" name="remember" value="1" autocomplete="off"{{if .Remember}} checked{{end}}>
+            Запомнить меня
+          </label>
+          <button type="submit" class="btn-wide">Войти <span aria-hidden="true">→</span></button>
+        </div>
         <p class="auth-foot">Нет аккаунта? <a href="/register{{if ne .Next "/"}}?next={{.Next}}{{end}}">Зарегистрируйтесь</a> — это займёт минуту.</p>
         {{end}}
       </form>

@@ -11,10 +11,11 @@ import (
 // authView — форма входа или регистрации.
 type authView struct {
 	Base
-	Mode  string // login | register
-	Next  string
-	Login string
-	Rules struct{ MinLogin, MaxLogin, MinPassword, MaxPassword int }
+	Mode     string // login | register
+	Next     string
+	Login    string
+	Remember bool
+	Rules    struct{ MinLogin, MaxLogin, MinPassword, MaxPassword int }
 }
 
 func (h *Handler) renderAuth(w http.ResponseWriter, r *http.Request, status int, mode, login, errMsg string) {
@@ -23,7 +24,7 @@ func (h *Handler) renderAuth(w http.ResponseWriter, r *http.Request, status int,
 		title = "Регистрация"
 	}
 	v := authView{Base: Base{Title: title, Error: errMsg, Flash: flashes[r.URL.Query().Get("msg")]}, Mode: mode,
-		Next: httpx.SafeNext(r.FormValue("next")), Login: login}
+		Next: httpx.SafeNext(r.FormValue("next")), Login: login, Remember: mode == "login" && rememberPasswordLogin(r)}
 	v.Rules.MinLogin, v.Rules.MaxLogin = httpx.MinLoginLen, httpx.MaxLoginLen
 	v.Rules.MinPassword, v.Rules.MaxPassword = httpx.MinPasswordLen, httpx.MaxPasswordLen
 	h.render(w, r, status, "login.html", v)
@@ -44,13 +45,20 @@ func (h *Handler) loginPage(w http.ResponseWriter, r *http.Request) {
 	h.renderAuth(w, r, http.StatusOK, "login", r.URL.Query().Get("login"), msg)
 }
 
+// rememberPasswordLogin requires an explicit, unambiguous opt-in in the POST
+// body. A bookmarked/query URL must never select persistence for the user.
+func rememberPasswordLogin(r *http.Request) bool {
+	values := r.PostForm["remember"]
+	return r.Method == http.MethodPost && len(values) == 1 && values[0] == "1"
+}
+
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		httpx.WriteFormError(w, err)
 		return
 	}
 	login := strings.TrimSpace(r.PostFormValue("login"))
-	_, err := h.Auth.Login(w, r, login, r.PostFormValue("password"))
+	_, err := h.Auth.LoginRemember(w, r, login, r.PostFormValue("password"), rememberPasswordLogin(r))
 	switch {
 	case err == nil:
 		http.Redirect(w, r, httpx.SafeNext(r.PostFormValue("next")), http.StatusSeeOther)
