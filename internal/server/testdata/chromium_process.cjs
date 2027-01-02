@@ -8,6 +8,8 @@ function launchChrome(bin, profile) {
   const chrome = spawn(bin, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--disable-sync", "--disable-component-update", "--disable-extensions", "--mute-audio",
+    // Use a repeatable credential store for disposable, isolated test profiles.
+    "--password-store=basic", "--use-mock-keychain",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
     "about:blank"], {stdio:["ignore", "ignore", "pipe"]});
   // Save only the startup tail. Do not accumulate browser logs from test sessions.
@@ -17,7 +19,7 @@ function launchChrome(bin, profile) {
   chrome.once("error", error => { stopped = error.message; });
   const closed = new Promise(resolve => chrome.once("close", (code, signal) => {
     stopped ??= signal ? "signal " + signal : "exit " + code;
-    resolve();
+    resolve({code, signal});
   }));
 
   async function debuggingPort() {
@@ -44,6 +46,16 @@ function launchChrome(bin, profile) {
     await Promise.race([closed, delay(2000, undefined, { ref: false })]);
   }
 
-  return {debuggingPort, close};
+  // Cold-restart tests close the browser gracefully over CDP and require
+  // a successful exit before reusing the profile. SIGTERM is only cleanup.
+  async function waitForExit(ms = 10000) {
+    const result = await Promise.race([closed, delay(ms, null, { ref: false })]);
+    if (!result) throw Error("Chromium did not exit after graceful shutdown within " + ms + "ms");
+    if (result.code !== 0 || result.signal) {
+      throw Error("Chromium failed to exit normally: " + stopped);
+    }
+  }
+
+  return {debuggingPort, close, waitForExit};
 }
 module.exports = {launchChrome};

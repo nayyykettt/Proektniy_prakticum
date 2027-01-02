@@ -85,6 +85,14 @@ async function launch(profile,cold) {
       await value(`document.querySelector('[name=login]').value='${user}';document.querySelector('[name=password]').value='${password}';document.querySelector('form').requestSubmit()`);
       await wait("location.pathname==='/' && !!document.querySelector('#tp-panel')","login");
     };
+    const checkPersistentCookies = async stage => {
+      // Never output the cookie values. The offline view needs the persistent
+      // tp_view marker, and online replay after restart needs tp_session.
+      const {cookies} = await send("Network.getCookies",{urls:[base]});
+      const persistent = name => cookies.some(c=>c.name===name && !c.session && c.expires > Date.now()/1000);
+      assert.deepEqual({session:persistent("tp_session"), view:persistent("tp_view")},
+        {session:true, view:true}, stage + " persistent cookies");
+    };
     if (!cold) {
       // Cold restart requires explicit persistent sign-in. Other fixture
       // users continue to exercise normal browser-session authentication.
@@ -104,10 +112,24 @@ async function launch(profile,cold) {
       await wait("document.querySelector('#tp-ready')?.textContent.includes('Готово') && document.querySelector('.pwa-action:last-child').hidden && !document.querySelector('#tp-panel').open","update activated");
       await fetch(base+"/test/break");
       await click("#tp-sync");
-      await wait("document.querySelector('#tp-status').textContent.includes('Ошибка')","interrupted transfer");
-      await fetch(base+"/test/disconnect");
+      await wait("document.querySelector('#tp-status').textContent.includes('Ошибка') && !document.querySelector('#tp-sync').disabled","interrupted transfer settled");
+      // The old snapshot must survive the interrupted transfer. Read the real
+      // IndexedDB state (with the normal integrity validation) before shutdown.
+      assert.deepEqual(await value(`(async()=>{
+        const db=await import('/static/offline-db.js'), cfg=await db.config(), meta=await db.metadata();
+        return {valid:db.valid(cfg), count:meta.length, commits:meta.length?(await db.snapshot(meta[0])).commits.length:0};
+      })()`), {valid:true,count:1,commits:5}, "valid snapshot before restart");
+      await checkPersistentCookies("warm");
+      assert.ok((await fetch(base+"/test/disconnect")).ok,"disconnect origin");
+      // Kill signals need not flush Chromium's async cookie and storage
+      // writes. Request a normal browser exit and wait for the actual process
+      // to finish before opening this profile again. The origin stays down.
+      const exited = chrome.waitForExit();
+      await Promise.race([send("Browser.close"), exited]);
+      await exited;
       return;
     }
+    await checkPersistentCookies("cold");
     await goto("/offline","!!document.querySelector('.ov-tiles')");
     await check("document.querySelector('.ov-tiles strong').textContent==='5'","offline metrics");
     await wait("document.querySelector('#tp-status').textContent.includes('Офлайн')","connection unavailable");
